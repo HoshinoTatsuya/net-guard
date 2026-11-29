@@ -88,10 +88,16 @@ describe('the default resolver is c-ares (fake DNS on 127.0.0.1)', () => {
 
   it('the name goes to DNS in its CHECKED form: lower case and punycode, not the raw string', async () => {
     // An IDN label: the Greek word for "example" in capital letters (U+03A0 U+0391 U+03A1 U+0391 U+0394 U+0395 U+0399 U+0393 U+039C U+0391).
-    const result = await call(guardedLookup, '\u03a0\u0391\u03a1\u0391\u0394\u0395\u0399\u0393\u039c\u0391.Example', {});
+    const result = await call(
+      guardedLookup,
+      '\u03a0\u0391\u03a1\u0391\u0394\u0395\u0399\u0393\u039c\u0391.Example',
+      {},
+    );
 
     expect(result).toEqual({ error: null, address: '93.184.216.36' });
-    expect(new Set(server.questions.map(({ name }) => name))).toEqual(new Set(['xn--mxaaaheg2az3al.example']));
+    expect(new Set(server.questions.map(({ name }) => name))).toEqual(
+      new Set(['xn--mxaaaheg2az3al.example']),
+    );
   });
 
   it('the timeout CANCELS the c-ares query (cancel), not only releases the caller', async () => {
