@@ -12,7 +12,7 @@ import { nonPublicResolvedReason } from './non-public-resolved-reason';
 import { systemLookupLimit } from './system-lookup-limit';
 import { type FakeDnsServer, startFakeDnsServer } from './testing/fake-dns-server';
 
-/** Ответ колбэка lookup целиком. */
+/** The whole lookup callback answer. */
 const call = (
   lookup: (h: string, o: object, c: LookupCallback) => void,
   hostname: string,
@@ -22,7 +22,7 @@ const call = (
     lookup(hostname, options, (error, address) => done({ error, address }));
   });
 
-describe('резолвер по умолчанию — c-ares (подставной DNS на 127.0.0.1)', () => {
+describe('the default resolver is c-ares (fake DNS on 127.0.0.1)', () => {
   let server: FakeDnsServer;
   let saved: string[] = [];
 
@@ -35,7 +35,7 @@ describe('резолвер по умолчанию — c-ares (подставн�
       'hung.example': 'silent',
     });
     saved = dns.getServers();
-    // Новый dns.Resolver этих серверов не видит — пакет обязан передать их сам.
+    // A new dns.Resolver does not see these servers: the package must pass them itself.
     dns.setServers([server.address]);
   });
 
@@ -52,7 +52,7 @@ describe('резолвер по умолчанию — c-ares (подставн�
     jest.restoreAllMocks();
   });
 
-  it('guardedLookup по умолчанию спрашивает DNS-сервер сам (A и AAAA), getaddrinfo не зовётся', async () => {
+  it('guardedLookup asks the DNS server itself by default (A and AAAA), getaddrinfo is not called', async () => {
     const system = jest.spyOn(dns, 'lookup');
 
     const result = await call(guardedLookup, 'public.example', { all: true });
@@ -68,7 +68,7 @@ describe('резолвер по умолчанию — c-ares (подставн�
     expect(system).not.toHaveBeenCalled();
   });
 
-  it('один непубличный адрес в ответе DNS — отказ; нет AAAA при наличии A — ответ A', async () => {
+  it('one non-public address in the DNS answer is a rejection; no AAAA while A exists gives the A answer', async () => {
     const rebind = await call(guardedLookup, 'rebind.example', { all: true });
     expect((rebind.error as BlockedDestinationError).address).toBe('10.0.0.5');
     await expect(call(guardedLookup, 'v4only.example', {})).resolves.toEqual({
@@ -77,23 +77,24 @@ describe('резолвер по умолчанию — c-ares (подставн�
     });
   });
 
-  it('имени нет (NXDOMAIN) — ENOTFOUND, как у dns.lookup', async () => {
+  it('no such name (NXDOMAIN) gives ENOTFOUND, as dns.lookup does', async () => {
     expect((await call(guardedLookup, 'missing.example')).error?.code).toBe('ENOTFOUND');
   });
 
-  it('family 4 — только вопрос A', async () => {
+  it('family 4 asks only the A question', async () => {
     await call(guardedLookup, 'public.example', { family: 4 });
     expect(server.questions).toEqual([{ name: 'public.example', type: 'A' }]);
   });
 
-  it('в DNS уходит имя в ПРОВЕРЕННОМ виде: нижний регистр и punycode, а не сырая строка', async () => {
-    const result = await call(guardedLookup, 'ПРИМЕР.Example', {});
+  it('the name goes to DNS in its CHECKED form: lower case and punycode, not the raw string', async () => {
+    // An IDN label: Cyrillic capital letters PE, ER, I, EM, IE, ER (U+041F U+0420 U+0418 U+041C U+0415 U+0420).
+    const result = await call(guardedLookup, '\u041f\u0420\u0418\u041c\u0415\u0420.Example', {});
 
     expect(result).toEqual({ error: null, address: '93.184.216.36' });
     expect(new Set(server.questions.map(({ name }) => name))).toEqual(new Set(['xn--e1afmkfd.example']));
   });
 
-  it('таймаут ОТМЕНЯЕТ запрос c-ares (cancel), а не только отпускает вызывающего', async () => {
+  it('the timeout CANCELS the c-ares query (cancel), not only releases the caller', async () => {
     const cancel = jest.spyOn(dns.Resolver.prototype, 'cancel');
 
     const { error } = await call(createGuardedLookup({ lookupTimeoutMs: 50 }), 'hung.example');
@@ -104,7 +105,7 @@ describe('резолвер по умолчанию — c-ares (подставн�
     });
   });
 
-  it('зависший поиск не задерживает соседний: ответ здорового имени приходит раньше таймаута зависшего', async () => {
+  it('a hung lookup does not delay a neighbouring one: the healthy name answer arrives before the hung one times out', async () => {
     const order: string[] = [];
     const lookup = createGuardedLookup({ lookupTimeoutMs: 200 });
     const hung = call(lookup, 'hung.example').then(() => order.push('hung'));
@@ -115,7 +116,7 @@ describe('резолвер по умолчанию — c-ares (подставн�
     expect(order).toEqual(['healthy', 'hung']);
   });
 
-  it('литерал адреса в DNS не уходит', async () => {
+  it('an address literal does not go to DNS', async () => {
     await expect(call(guardedLookup, '93.184.216.34', { all: true })).resolves.toEqual({
       error: null,
       address: [{ address: '93.184.216.34', family: 4 }],
@@ -123,28 +124,28 @@ describe('резолвер по умолчанию — c-ares (подставн�
     expect(server.questions).toEqual([]);
   });
 
-  it('nonPublicResolvedReason по умолчанию — тот же c-ares; таймаут отменяет запрос', async () => {
+  it('nonPublicResolvedReason uses the same c-ares by default; the timeout cancels the query', async () => {
     const cancel = jest.spyOn(dns.Resolver.prototype, 'cancel');
 
     await expect(nonPublicResolvedReason('rebind.example')).resolves.toContain('10.0.0.5');
     await expect(
       nonPublicResolvedReason('hung.example', undefined, { lookupTimeoutMs: 50 }),
-    ).resolves.toContain('не ответил за 50 мс');
+    ).resolves.toContain('did not answer within 50 ms');
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('резолвер: настройки', () => {
-  it('resolve и resolver вместе, неизвестный resolver — исключение при создании', () => {
+describe('resolver: options', () => {
+  it('resolve and resolver together, or an unknown resolver, is an exception at creation', () => {
     const resolve = (): undefined => undefined;
-    expect(() => createGuardedLookup({ resolve, resolver: 'system' })).toThrow('и resolve, и resolver');
-    expect(() => createGuardedLookup({ resolver: 'bind' as never })).toThrow('неизвестный resolver');
+    expect(() => createGuardedLookup({ resolve, resolver: 'system' })).toThrow('both resolve and resolver');
+    expect(() => createGuardedLookup({ resolver: 'bind' as never })).toThrow('unknown resolver');
     expect(() =>
       nonPublicResolvedReason('a.example', undefined, { resolver: 'bind' as never }),
-    ).rejects.toThrow('неизвестный resolver');
+    ).rejects.toThrow('unknown resolver');
   });
 
-  it('в свой резолвер тоже уходит нормализованное имя', async () => {
+  it('a custom resolver also gets the normalized name', async () => {
     const names: string[] = [];
     const lookup = createGuardedLookup({
       resolve: (hostname, _options, callback) => {
@@ -152,23 +153,24 @@ describe('резолвер: настройки', () => {
         callback(null, [{ address: '93.184.216.34', family: 4 }]);
       },
     });
-    await call(lookup, 'Api.ПРИМЕР.Example.', {});
+    // Same Cyrillic IDN label as above (U+041F U+0420 U+0418 U+041C U+0415 U+0420).
+    await call(lookup, 'Api.\u041f\u0420\u0418\u041c\u0415\u0420.Example.', {});
     expect(names).toEqual(['api.xn--e1afmkfd.example.']);
   });
 });
 
-describe('синхронное исключение резолвера', () => {
+describe('synchronous resolver exception', () => {
   afterEach(() => {
     jest.useRealTimers();
   });
 
-  it('ошибка уходит в колбэк ровно один раз, таймер снят', async () => {
+  it('the error goes to the callback exactly once, the timer is cleared', async () => {
     jest.useFakeTimers();
     const calls: Array<string | undefined> = [];
     const lookup = createGuardedLookup({
       lookupTimeoutMs: 1_000,
       resolve: () => {
-        throw Object.assign(new Error('сломан'), { code: 'EBROKEN' });
+        throw Object.assign(new Error('broken'), { code: 'EBROKEN' });
       },
     });
 
@@ -180,16 +182,16 @@ describe('синхронное исключение резолвера', () => {
     expect({ calls, timers: jest.getTimerCount() }).toEqual({ calls: ['EBROKEN'], timers: 0 });
   });
 
-  it('nonPublicResolvedReason: синхронный бросок встроенного резолвера — отказ с причиной', async () => {
+  it('nonPublicResolvedReason: a synchronous throw of the built-in resolver is a rejection with a reason', async () => {
     jest.spyOn(dns.Resolver.prototype, 'resolve4').mockImplementation(() => {
-      throw new Error('сломан');
+      throw new Error('broken');
     });
-    await expect(nonPublicResolvedReason('a.example', undefined, {})).resolves.toContain('сломан');
+    await expect(nonPublicResolvedReason('a.example', undefined, {})).resolves.toContain('broken');
     jest.restoreAllMocks();
   });
 });
 
-describe('системный резолвер (getaddrinfo): общий на процесс потолок', () => {
+describe('system resolver (getaddrinfo): a process-wide ceiling', () => {
   const pending: Array<() => void> = [];
 
   beforeEach(() => {
@@ -199,7 +201,7 @@ describe('системный резолвер (getaddrinfo): общий на п�
       _options: unknown,
       callback: (e: null, a: dns.LookupAddress[]) => void,
     ) => {
-      // getaddrinfo, который висит: поток пула занят, пока его не «ответят».
+      // A getaddrinfo that hangs: the pool thread is busy until it is "answered".
       pending.push(() => callback(null, [{ address: '93.184.216.34', family: 4 }]));
     }) as never);
   });
@@ -211,7 +213,7 @@ describe('системный резолвер (getaddrinfo): общий на п�
     jest.restoreAllMocks();
   });
 
-  it('сверх потолка — поиск ЖДЁТ слота не в пуле: ответ getaddrinfo передаёт слот ждущему (прежде — немедленный отказ)', async () => {
+  it('above the ceiling a lookup WAITS for a slot outside the pool: a getaddrinfo answer hands the slot to the waiter (previously an immediate rejection)', async () => {
     const lookup = createGuardedLookup({ resolver: 'system', lookupTimeoutMs: 5_000 });
     expect(systemLookupLimit()).toBe(1);
 
@@ -242,7 +244,7 @@ describe('системный резолвер (getaddrinfo): общий на п�
     });
   });
 
-  it('таймаут ждущего снимает его из очереди: в пул он не попадает, слот от ответа возвращается в общий счёт', async () => {
+  it('a waiter timeout removes it from the queue: it never reaches the pool, the slot from the answer returns to the shared count', async () => {
     const lookup = createGuardedLookup({ resolver: 'system', lookupTimeoutMs: 30 });
     const hung = call(lookup, 'hung.example');
     const waiting = await call(lookup, 'waiting.example');
@@ -257,7 +259,7 @@ describe('системный резолвер (getaddrinfo): общий на п�
     }).toEqual({ waiting: 'ETIMEOUT', queuedAfterTimeout: 0, inFlight: 0, calls: ['hung.example'] });
   });
 
-  it('очередь ждущих полна — немедленный ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY, счётчик refused растёт', async () => {
+  it('a full waiting queue gives an immediate ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY, the refused counter grows', async () => {
     const state = netGuardState();
     const lookup = createGuardedLookup({ resolver: 'system', lookupTimeoutMs: 5_000 });
     const hung = call(lookup, 'hung.example');
@@ -277,19 +279,19 @@ describe('системный резолвер (getaddrinfo): общий на п�
     }
   });
 
-  it('nonPublicResolvedReason с resolver: system — та же очередь: ждёт и снимается своим таймаутом', async () => {
+  it('nonPublicResolvedReason with resolver: system uses the same queue: it waits and is removed by its own timeout', async () => {
     const lookup = createGuardedLookup({ resolver: 'system', lookupTimeoutMs: 5_000 });
     const hung = call(lookup, 'hung.example');
     await expect(
       nonPublicResolvedReason('next.example', undefined, { resolver: 'system', lookupTimeoutMs: 30 }),
-    ).resolves.toContain('не ответил');
+    ).resolves.toContain('did not answer');
     expect(netGuardStats().systemLookups.waiting).toBe(0);
     pending.shift()?.();
     await hung;
   });
 });
 
-describe('потолок системных поисков', () => {
+describe('system lookup ceiling', () => {
   it.each([
     [undefined, 1],
     ['1', 1],
@@ -306,7 +308,7 @@ describe('потолок системных поисков', () => {
     expect(systemLookupLimit(size === undefined ? {} : { UV_THREADPOOL_SIZE: size })).toBe(limit);
   });
 
-  it('освобождение слота идемпотентно: двойной вызов не отдаёт чужой слот', () => {
+  it("slot release is idempotent: a double call does not give away somebody else's slot", () => {
     const state = netGuardState();
     const before = state.systemInFlight;
     const release = acquireSystemLookup(before + 2);
@@ -318,7 +320,7 @@ describe('потолок системных поисков', () => {
     expect(state.systemInFlight).toBe(before);
   });
 
-  it('состояние общее для копий пакета в процессе (ключ в globalThis)', () => {
+  it('the state is shared by copies of the package in the process (key in globalThis)', () => {
     let copy: typeof netGuardState | undefined;
     jest.isolateModules(() => {
       copy = (require('./net-guard-state') as { netGuardState: typeof netGuardState }).netGuardState;
@@ -328,8 +330,8 @@ describe('потолок системных поисков', () => {
   });
 });
 
-describe('BlockedDestinationError: шаг отказа', () => {
-  it('по умолчанию — host', () => {
+describe('BlockedDestinationError: rejection step', () => {
+  it('host by default', () => {
     expect(new BlockedDestinationError('a', 'b').stage).toBe('host');
   });
 });

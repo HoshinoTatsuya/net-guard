@@ -16,16 +16,16 @@ export type { UndiciConnectOptions } from './types/undici-connect-options.type';
 export type { UndiciConnector } from './types/undici-connector.type';
 
 /**
- * Коннектор undici, который не соединяется с непубличной целью НИ В КАКОЙ
- * форме хоста — в том числе после редиректа. `fetch` идёт за редиректом сам,
- * а для хоста-литерала (`http://169.254.169.254/`) `net` соединяется без
- * `lookup`: одного `connect: { lookup: guardedLookup }` мало, и `302` на адрес
- * метаданных проходил. Здесь каждое соединение — первое и после каждого
- * редиректа — проверяется по хосту и порту до сокета, имя разрешается
- * защищённым `lookup` (DNS-ребиндинг закрыт тем же ответом DNS).
+ * An undici connector that does not connect to a non-public target in ANY
+ * host form, including after a redirect. `fetch` follows a redirect itself,
+ * and for a literal host (`http://169.254.169.254/`) `net` connects without
+ * `lookup`: a single `connect: { lookup: guardedLookup }` is not enough, and a `302` to the metadata
+ * address went through. Here every connection, the first one and the one after every
+ * redirect, is checked by host and port before the socket, the name is resolved by
+ * the guarded `lookup` (DNS rebinding is closed by the same DNS answer).
  *
- * `socketPath` в настройках `connect` — исключение при создании: undici
- * соединяется с unix-сокетом, НЕ глядя на хост, и проверка хоста теряет смысл.
+ * `socketPath` in the `connect` settings is an exception at creation: undici
+ * connects to a unix socket WITHOUT looking at the host, and the host check becomes meaningless.
  *
  * ```ts
  * import { Agent, buildConnector, fetch } from 'undici';
@@ -41,15 +41,15 @@ export function createGuardedConnect<C extends (options: never, callback: never)
   for (const key of ['socketPath', 'path'] as const) {
     if (connect?.[key] !== undefined) {
       throw new Error(
-        `createGuardedConnect: connect.${key} — соединение с unix-сокетом мимо проверки хоста; ` +
-          'защита к такому соединению неприменима',
+        `createGuardedConnect: connect.${key} is a connection to a unix socket that bypasses the host check; ` +
+          'the guard does not apply to such a connection',
       );
     }
   }
-  // Опечатка в политике — исключение при создании, а не на запросе.
+  // A typo in the policy is an exception at creation, not on a request.
   const guard = createConnectionGuard(guardOptions);
-  // Граница со структурными типами undici: настройки и коннектор — его формы,
-  // зависимости пакета от undici нет.
+  // The boundary with the structural undici types: the settings and the connector are its shapes,
+  // the package has no dependency on undici.
   const base = buildConnector({ ...connect, lookup: guard.lookup } as never) as unknown as UndiciConnector;
   const proxyUrl = proxy === undefined ? null : compileProxyUrl(proxy);
   const tunnelTimeoutMs = requireInteger(
@@ -63,7 +63,7 @@ export function createGuardedConnect<C extends (options: never, callback: never)
     const defaultPort = https ? DEFAULT_PORT.https : DEFAULT_PORT.http;
     const error = guard.refuse(connectOptions.hostname, connectOptions.port, defaultPort);
     if (error !== null) {
-      // Асинхронно, как отказ сокета: вызывающий не ждёт колбэк до возврата.
+      // Asynchronously, like a socket rejection: the caller does not expect the callback before the return.
       process.nextTick(callback, error, null);
       return null;
     }
@@ -81,7 +81,7 @@ export function createGuardedConnect<C extends (options: never, callback: never)
         if (tunnelError !== null || socket === null) {
           callback(tunnelError, null);
         } else if (https) {
-          // TLS к цели поверх туннеля: имя цели — в SNI и проверке сертификата.
+          // TLS to the target over the tunnel: the target name goes into SNI and the certificate check.
           base({ ...connectOptions, httpSocket: socket }, callback);
         } else {
           callback(null, socket);

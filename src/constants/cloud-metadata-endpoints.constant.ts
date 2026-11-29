@@ -1,21 +1,21 @@
 import { deepFreeze } from '../deep-freeze';
 
 /**
- * Службы метаданных облаков: имена, IPv4 и IPv6, по которым инстанс получает
- * учётные данные и настройки. Главная цель SSRF в облаке. Каждая запись
- * закрыта встроенной политикой — это проверяет тест (`cloud-metadata.spec.ts`):
- * адрес вне закрытых диапазонов (Azure WireServer 168.63.129.16 — публичный
- * диапазон) или имя в публичной зоне (`metadata.tencentyun.com`) внесены во
- * встроенные списки явно.
+ * Cloud metadata services: names, IPv4 and IPv6 at which an instance obtains
+ * credentials and settings. The main SSRF target in a cloud. Every entry
+ * is closed by the built-in policy, which a test checks (`cloud-metadata.spec.ts`):
+ * an address outside the closed ranges (Azure WireServer 168.63.129.16 is a public
+ * range) or a name in a public zone (`metadata.tencentyun.com`) is added to the
+ * built-in lists explicitly.
  *
- * Справочник, а не политика: вне встроенной политики ничего не открывает.
- * Удобен для своих проверок и для разбора отказов (`onBlocked`).
+ * A reference, not a policy: outside the built-in policy it opens nothing.
+ * Handy for your own checks and for analysing rejections (`onBlocked`).
  */
 export const CLOUD_METADATA_ENDPOINTS = [
   {
     provider: 'aws',
     names: ['instance-data', 'instance-data.ec2.internal'],
-    // IMDS; учётные данные задач ECS; EKS Pod Identity.
+    // IMDS; ECS task credentials; EKS Pod Identity.
     ipv4: ['169.254.169.254', '169.254.170.2', '169.254.170.23'],
     ipv6: ['fd00:ec2::254', 'fd00:ec2::23'],
   },
@@ -28,13 +28,13 @@ export const CLOUD_METADATA_ENDPOINTS = [
   {
     provider: 'azure',
     names: [],
-    // IMDS; WireServer (агент гостя, расширения) — адрес из публичного диапазона.
+    // IMDS; WireServer (guest agent, extensions) is an address from a public range.
     ipv4: ['169.254.169.254', '168.63.129.16'],
     ipv6: [],
   },
   {
     provider: 'yandex-cloud',
-    // Формат, совместимый с GCE, — по тому же имени.
+    // The GCE-compatible format, under the same name.
     names: ['metadata.google.internal'],
     ipv4: ['169.254.169.254'],
     ipv6: [],
@@ -59,7 +59,7 @@ export const CLOUD_METADATA_ENDPOINTS = [
   },
   {
     provider: 'tencent-cloud',
-    // Публичное имя, которое внутри облака резолвится в link-local.
+    // A public name that resolves to link-local inside the cloud.
     names: ['metadata.tencentyun.com'],
     ipv4: ['169.254.0.23'],
     ipv6: [],

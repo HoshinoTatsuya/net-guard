@@ -5,6 +5,11 @@ All notable changes to this package are documented here. The format follows
 [semantic versioning](https://semver.org/) with the pre-1.0 convention that a
 minor version may break the API (each such version has a **Migration** section).
 
+## [0.8.0] - 2026-11-29
+
+### Changed (breaking)
+- All messages, log lines, error texts, refusal reasons, comments and test names are now in English (for example `address 127.0.0.1 is not public` instead of the former Russian text). This is breaking for anyone matching message text; codes (`code`, `stage`), constants and the `null`/non-`null` contract are unchanged, so match those instead.
+
 ## [0.7.2] - 2026-11-21
 
 First public release as `@hoshinotatsuya/net-guard`, MIT; documentation in English and Russian; no functional changes.

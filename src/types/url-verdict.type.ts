@@ -1,9 +1,9 @@
 import type { BlockStage } from './block-stage.type';
 
-/** Отказ проверки URL: шаг и причина (null у проверки — URL допустим). */
+/** URL check rejection: step and reason (null from the check means the URL is acceptable). */
 export interface UrlVerdict {
   readonly stage: BlockStage;
   readonly reason: string;
-  /** Хост цели (или весь URL, если он не разобрался). */
+  /** The target host (or the whole URL if it did not parse). */
   readonly target: string;
 }

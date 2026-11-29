@@ -7,18 +7,18 @@ import { createGuardedAgents } from './guarded-agent';
 import type { GuardedClientLimits } from './types/guarded-client-limits.type';
 
 /**
- * Настройки axios, при которых защита не обходится: пара защищённых агентов
- * (axios и follow-redirects выбирают агент по протоколу ЦЕЛИ — редирект на
- * `http://` идёт через `httpAgent`), `proxy: false` (иначе axios читает
- * `HTTP_PROXY`/`HTTPS_PROXY` и соединяется с прокси — проверка переезжает с
- * цели на прокси), потолки редиректов, тела и времени.
+ * axios settings under which the guard is not bypassed: a pair of guarded agents
+ * (axios and follow-redirects pick the agent by the protocol of the TARGET: a redirect to
+ * `http://` goes through `httpAgent`), `proxy: false` (otherwise axios reads
+ * `HTTP_PROXY`/`HTTPS_PROXY` and connects to the proxy: the check moves from the
+ * target to the proxy), ceilings for redirects, body and time.
  *
  * ```ts
  * const client = axios.create(guardedAxiosConfig({ extraBlockedSubnets: ['10.200.0.0/16'] }));
  * ```
  *
- * Зависимости от axios нет: это объект настроек. Проверено контрактом (форма,
- * защищённые агенты), на настоящем axios — нет.
+ * No dependency on axios: this is a settings object. Verified by a contract (shape,
+ * guarded agents), not on real axios.
  */
 export function guardedAxiosConfig(options: GuardedAgentOptions<AgentOptions> & GuardedClientLimits = {}): {
   readonly httpAgent: HttpAgent;

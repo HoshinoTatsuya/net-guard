@@ -1,8 +1,8 @@
 import type { BlockedEvent } from './blocked-event.type';
 
 /**
- * Хук аудита: зовётся на КАЖДЫЙ отказ защиты, до ошибки запроса. Исключение
- * хука отказ не отменяет и запрос не роняет — оно уходит предупреждением
- * процесса (`process.emitWarning`).
+ * Audit hook: called on EVERY guard rejection, before the request error. An exception
+ * in the hook does not cancel the rejection and does not crash the request: it becomes a
+ * process warning (`process.emitWarning`).
  */
 export type OnBlocked = (event: BlockedEvent) => void;

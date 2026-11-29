@@ -6,10 +6,10 @@ import type { ResolveAllAddresses } from './types/resolve-all-addresses.type';
 import { valueText } from './value-text';
 
 /**
- * Резолвер по настройкам: свой `resolve`, иначе `resolver` — c-ares по
- * умолчанию, getaddrinfo только явно. Оба сразу или неизвестное имя
- * резолвера — исключение при создании: молча выбранный резолвер не тот,
- * который имели в виду.
+ * The resolver by the settings: a custom `resolve`, otherwise `resolver`: c-ares by
+ * default, getaddrinfo only explicitly. Both at once or an unknown resolver
+ * name is an exception at creation: a silently chosen resolver is not the one
+ * that was meant.
  */
 export function pickResolve(options: {
   readonly resolve?: ResolveAllAddresses;
@@ -18,7 +18,7 @@ export function pickResolve(options: {
   const { resolve, resolver } = options;
   if (resolve !== undefined) {
     if (resolver !== undefined) {
-      throw new Error('net-guard: заданы и resolve, и resolver — нужен один');
+      throw new Error('net-guard: both resolve and resolver are set, only one is needed');
     }
     return resolve;
   }
@@ -29,6 +29,6 @@ export function pickResolve(options: {
     return systemResolve;
   }
   throw new Error(
-    `net-guard: неизвестный resolver «${valueText(resolver)}» — ожидается '${DNS_RESOLVER.cAres}' или '${DNS_RESOLVER.system}'`,
+    `net-guard: unknown resolver "${valueText(resolver)}": expected '${DNS_RESOLVER.cAres}' or '${DNS_RESOLVER.system}'`,
   );
 }

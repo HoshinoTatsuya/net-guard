@@ -10,11 +10,11 @@ import { createGuardedProxyAgents } from './guarded-proxy-agents';
 import type { ResolveAllAddresses } from './types/resolve-all-addresses.type';
 
 /**
- * Режим за прокси против настоящего CONNECT-прокси на loopback. Прокси ведёт
- * ЛЮБОЙ туннель на тестовый сервер и записывает, какую цель у него попросили:
- * так видно, что защита проверила цель и отдала прокси проверенный литерал.
+ * Proxy mode against a real CONNECT proxy on loopback. The proxy routes
+ * ANY tunnel to the test server and records which target it was asked for:
+ * this shows that the guard checked the target and gave the proxy the checked literal.
  */
-describe('createGuardedProxyAgents и proxy у коннектора undici', () => {
+describe('createGuardedProxyAgents and proxy in the undici connector', () => {
   let target: Server;
   let targetPort = 0;
   let proxy: Server;
@@ -22,9 +22,9 @@ describe('createGuardedProxyAgents и proxy у коннектора undici', () 
   let connects: Array<{ target: string; auth: string | undefined }> = [];
   let refuseTunnels = false;
   /**
-   * Все сокеты фикстур: `server.close()` ждёт закрытия КАЖДОГО соединения, а
-   * туннели CONNECT сервер не отслеживает (`closeAllConnections` их не видит).
-   * Без явного уничтожения зависший туннель держал afterAll и процесс jest.
+   * All fixture sockets: `server.close()` waits for EVERY connection to close, and
+   * the server does not track CONNECT tunnels (`closeAllConnections` does not see them).
+   * Without explicit destruction a hung tunnel held afterAll and the jest process.
    */
   const sockets = new Set<Socket>();
   const track = (socket: Socket): void => {
@@ -42,7 +42,7 @@ describe('createGuardedProxyAgents и proxy у коннектора undici', () 
   };
 
   beforeAll(async () => {
-    target = createServer((req, res) => res.end(`цель: ${req.headers.host}`));
+    target = createServer((req, res) => res.end(`target: ${req.headers.host}`));
     target.on('connection', track);
     await new Promise<void>((done) => target.listen(0, '127.0.0.1', done));
     targetPort = (target.address() as AddressInfo).port;
@@ -79,7 +79,7 @@ describe('createGuardedProxyAgents и proxy у коннектора undici', () 
   });
 
   afterEach(() => {
-    // Туннель, оставшийся от упавшего теста, не переживает его.
+    // A tunnel left over from a failed test does not outlive it.
     for (const socket of sockets) {
       socket.destroy();
     }
@@ -102,13 +102,13 @@ describe('createGuardedProxyAgents и proxy у коннектора undici', () 
       }).on('error', (error: NodeJS.ErrnoException) =>
         done(
           error instanceof BlockedDestinationError
-            ? `отказ ${error.stage} ${error.address}`
-            : `ошибка ${error.code}`,
+            ? `blocked ${error.stage} ${error.address}`
+            : `error ${error.code}`,
         ),
       );
     });
 
-  it('контроль: прокси открывает туннель на ЛЮБУЮ цель, включая метаданные (фикстура не отказывает сама)', async () => {
+  it('control: the proxy opens a tunnel to ANY target, including metadata (the fixture does not refuse by itself)', async () => {
     const socket = netConnect(proxyPort, '127.0.0.1');
     await new Promise<void>((done) => socket.once('connect', () => done()));
     socket.write('CONNECT 169.254.169.254:80 HTTP/1.1\r\nHost: 169.254.169.254:80\r\n\r\n');
@@ -120,38 +120,38 @@ describe('createGuardedProxyAgents и proxy у коннектора undici', () 
     });
   });
 
-  it('имя проверяется защитой, прокси получает CONNECT на проверенный литерал (не имя), с учётными данными', async () => {
+  it('the name is checked by the guard, the proxy receives CONNECT to the checked literal (not the name), with credentials', async () => {
     const agents = createGuardedProxyAgents({ proxy: proxyUrl(), resolve });
-    await expect(request('http://public.example/', agents.http)).resolves.toBe('200 цель: public.example');
+    await expect(request('http://public.example/', agents.http)).resolves.toBe('200 target: public.example');
     expect(connects).toEqual([
       { target: '93.184.216.34:80', auth: `Basic ${Buffer.from('user:p@ss').toString('base64')}` },
     ]);
   });
 
   it.each([
-    ['http://169.254.169.254/', 'отказ host 169.254.169.254'],
-    ['http://evil.example/', 'отказ address 10.0.0.7'],
-    ['http://public.example:6379/', 'отказ port undefined'],
-  ])('%s — отказ до прокси: CONNECT не уходит', async (url, expected) => {
+    ['http://169.254.169.254/', 'blocked host 169.254.169.254'],
+    ['http://evil.example/', 'blocked address 10.0.0.7'],
+    ['http://public.example:6379/', 'blocked port undefined'],
+  ])('%s is rejected before the proxy: CONNECT is not sent', async (url, expected) => {
     const agents = createGuardedProxyAgents({ proxy: proxyUrl(), resolve });
     await expect(request(url, agents.http)).resolves.toBe(expected);
     expect(connects).toEqual([]);
   });
 
-  it('прокси отказал в туннеле — ERR_NET_GUARD_PROXY_TUNNEL_FAILED, а не тихий обход', async () => {
+  it('the proxy refused the tunnel: ERR_NET_GUARD_PROXY_TUNNEL_FAILED, not a silent bypass', async () => {
     refuseTunnels = true;
     const agents = createGuardedProxyAgents({ proxy: proxyUrl(), resolve });
     await expect(request('http://public.example/', agents.http)).resolves.toBe(
-      `ошибка ${NET_GUARD_ERROR_CODE.proxyTunnelFailed}`,
+      `error ${NET_GUARD_ERROR_CODE.proxyTunnelFailed}`,
     );
   });
 
-  it('адрес прокси не http:// — исключение при создании', () => {
-    expect(() => createGuardedProxyAgents({ proxy: 'socks5://127.0.0.1:1080' })).toThrow('HTTP-прокси');
-    expect(() => createGuardedProxyAgents({ proxy: 'не адрес' })).toThrow('не разбирается');
+  it('a proxy address that is not http:// is an exception at creation', () => {
+    expect(() => createGuardedProxyAgents({ proxy: 'socks5://127.0.0.1:1080' })).toThrow('HTTP proxy');
+    expect(() => createGuardedProxyAgents({ proxy: 'not an address' })).toThrow('does not parse');
   });
 
-  it('undici: коннектор с proxy — та же проверка цели и CONNECT на литерал', async () => {
+  it('undici: a connector with proxy does the same target check and CONNECT to the literal', async () => {
     const dispatcher = new UndiciAgent({
       connect: createGuardedConnect(buildConnector, { proxy: proxyUrl(), resolve }),
     });
@@ -162,7 +162,7 @@ describe('createGuardedProxyAgents и proxy у коннектора undici', () 
         ok: await ok.text(),
         blocked: ((blocked as { cause?: unknown }).cause as BlockedDestinationError | undefined)?.address,
         connects: connects.map(({ target: t }) => t),
-      }).toEqual({ ok: 'цель: public.example', blocked: '10.0.0.7', connects: ['93.184.216.34:80'] });
+      }).toEqual({ ok: 'target: public.example', blocked: '10.0.0.7', connects: ['93.184.216.34:80'] });
     } finally {
       await dispatcher.close();
     }

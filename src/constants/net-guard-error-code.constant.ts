@@ -1,22 +1,22 @@
 import { deepFreeze } from '../deep-freeze';
 
-/** Коды ошибок пакета (`error.code`) — для сравнения у потребителя. */
+/** Package error codes (`error.code`), for comparison on the consumer side. */
 export const NET_GUARD_ERROR_CODE = {
-  /** Отказ защиты: форма имени, непубличный адрес из DNS, пустой ответ, порт, схема, socketPath. */
+  /** Guard rejection: name form, non-public address from DNS, empty answer, port, scheme, socketPath. */
   blockedDestination: 'ERR_NET_GUARD_BLOCKED_DESTINATION',
   /**
-   * Системный резолвер (`getaddrinfo`) занят: одновременных поисков уже столько,
-   * сколько пакет отдаёт им из пула потоков libuv, И очередь ждущих слота полна.
-   * Сверх потолка поиск сначала ждёт слота (не в пуле libuv) до своего таймаута.
+   * The system resolver (`getaddrinfo`) is busy: there are already as many concurrent lookups
+   * as the package gives them from the libuv thread pool, AND the queue of slot waiters is full.
+   * Beyond the ceiling a lookup first waits for a slot (not in the libuv pool) until its timeout.
    */
   systemLookupBusy: 'ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY',
-  /** Безопасный fetch: тело ответа длиннее потолка `maxResponseBytes`. */
+  /** Safe fetch: the response body is longer than the `maxResponseBytes` ceiling. */
   responseTooLarge: 'ERR_NET_GUARD_RESPONSE_TOO_LARGE',
-  /** Безопасный fetch: цепочка редиректов длиннее `maxRedirects`. */
+  /** Safe fetch: the redirect chain is longer than `maxRedirects`. */
   tooManyRedirects: 'ERR_NET_GUARD_TOO_MANY_REDIRECTS',
-  /** Безопасный fetch: запрос с редиректами и телом не уложился в `timeoutMs`. */
+  /** Safe fetch: the request with redirects and body did not fit into `timeoutMs`. */
   fetchTimeout: 'ERR_NET_GUARD_FETCH_TIMEOUT',
-  /** Прокси не открыл туннель (`CONNECT` ответил не 2xx) или ответил не по протоколу. */
+  /** The proxy did not open a tunnel (`CONNECT` answered non-2xx) or answered off-protocol. */
   proxyTunnelFailed: 'ERR_NET_GUARD_PROXY_TUNNEL_FAILED',
 } as const;
 

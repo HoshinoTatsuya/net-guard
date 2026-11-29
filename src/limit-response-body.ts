@@ -2,10 +2,10 @@ import { NET_GUARD_ERROR_CODE } from './constants/net-guard-error-code.constant'
 import { netGuardError } from './net-guard-error';
 
 /**
- * Тело ответа с потолком: больше `maxBytes` — поток падает с
- * `ERR_NET_GUARD_RESPONSE_TOO_LARGE`, источник отменяется (соединение
- * закрывается, дочитывать бесконечный ответ некому). `done` — ровно один раз:
- * конец, ошибка, отмена читателем или превышение.
+ * A response body with a ceiling: beyond `maxBytes` the stream fails with
+ * `ERR_NET_GUARD_RESPONSE_TOO_LARGE`, the source is cancelled (the connection
+ * is closed, nobody reads an endless response to the end). `done` fires exactly once:
+ * end, error, cancellation by the reader or overflow.
  */
 export function limitResponseBody(
   body: ReadableStream<Uint8Array>,
@@ -43,7 +43,7 @@ export function limitResponseBody(
         controller.error(
           netGuardError(
             NET_GUARD_ERROR_CODE.responseTooLarge,
-            `тело ответа длиннее потолка ${maxBytes} байт (maxResponseBytes)`,
+            `response body is longer than the ceiling of ${maxBytes} bytes (maxResponseBytes)`,
           ),
         );
         await reader.cancel().catch(() => undefined);

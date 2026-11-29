@@ -1,9 +1,9 @@
 import type { ConnectionGuardOptions } from '../connection-guard-options';
 
 /**
- * Ключи защиты в настройках клиента. Каждый ОБЯЗАН дойти до защиты: ключ,
- * потерянный по дороге, молча выключает политику потребителя (свои подсети,
- * зоны, таймаут) в агенте, — и запрос уходит со встроенной политикой.
+ * Guard keys in the client settings. Each one MUST reach the guard: a key
+ * lost on the way silently turns off the consumer's policy (own subnets,
+ * zones, timeout) in the agent, and the request goes out with the built-in policy.
  */
 export const GUARD_OPTION_KEYS = [
   'extraBlockedSubnets',

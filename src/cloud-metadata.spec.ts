@@ -2,12 +2,12 @@ import { CLOUD_METADATA_ENDPOINTS } from './constants/cloud-metadata-endpoints.c
 import { isBlockedIp } from './is-blocked-ip';
 import { nonPublicHostReason } from './non-public-host-reason';
 
-/** Каталог служб метаданных — подмножество встроенной политики: каждое имя и каждый адрес закрыты. */
-describe('каталог служб метаданных облаков', () => {
+/** The metadata service catalog is a subset of the built-in policy: every name and every address is closed. */
+describe('cloud metadata service catalog', () => {
   const names = CLOUD_METADATA_ENDPOINTS.flatMap(({ names }) => [...names]);
   const addresses = CLOUD_METADATA_ENDPOINTS.flatMap(({ ipv4, ipv6 }) => [...ipv4, ...ipv6]);
 
-  it('выборка не выродилась: облака, имена, IPv4 и IPv6', () => {
+  it('the sample did not degenerate: clouds, names, IPv4 and IPv6', () => {
     expect({
       providers: CLOUD_METADATA_ENDPOINTS.length >= 9,
       names: names.length >= 5,
@@ -15,18 +15,18 @@ describe('каталог служб метаданных облаков', () => 
     }).toEqual({ providers: true, names: true, ipv6: true });
   });
 
-  it.each(names)('имя %s — отказ по форме, до DNS', (name) => {
+  it.each(names)('name %s is rejected by form, before DNS', (name) => {
     expect(nonPublicHostReason(name)).not.toBeNull();
   });
 
-  it.each(addresses)('адрес %s — не публичный', (address) => {
+  it.each(addresses)('address %s is not public', (address) => {
     expect([
       isBlockedIp(address),
       nonPublicHostReason(address.includes(':') ? `[${address}]` : address),
-    ]).toEqual([true, expect.stringContaining('не публичный')]);
+    ]).toEqual([true, expect.stringContaining('is not public')]);
   });
 
-  it('публичный диапазон рядом с WireServer остаётся публичным (закрыт ровно /32)', () => {
+  it('the public range next to WireServer stays public (exactly /32 is closed)', () => {
     expect([isBlockedIp('168.63.129.15'), isBlockedIp('168.63.129.17')]).toEqual([false, false]);
   });
 });

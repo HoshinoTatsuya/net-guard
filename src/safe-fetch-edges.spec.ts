@@ -8,12 +8,12 @@ import type { FetchLike } from './types/fetch-like.type';
 import type { FetchResponseLike } from './types/fetch-response-like.type';
 
 /**
- * Края безопасного fetch: ответы без тела, спрятанный редирект, тело-поток на
- * 307, заголовки на другой origin, таймер после отдачи ответа. Настоящий undici
- * и сервер на loopback (любое имя ведёт на него), плюс подделки fetch там, где
- * поведение принадлежит реализации, а не серверу.
+ * Edges of the safe fetch: bodyless responses, a hidden redirect, a stream body on
+ * 307, headers to another origin, the timer after the response is returned. Real undici
+ * and a server on loopback (any name leads to it), plus fetch fakes where
+ * the behaviour belongs to the implementation, not to the server.
  */
-describe('createSafeFetch: края', () => {
+describe('createSafeFetch: edges', () => {
   let server: Server;
   let port = 0;
   let dispatcher: UndiciAgent;
@@ -67,7 +67,7 @@ describe('createSafeFetch: края', () => {
   const base = (host = 'public.example') => `http://${host}:${port}`;
   const safe = (options: Partial<Parameters<typeof createSafeFetch>[0]> = {}) =>
     createSafeFetch({ dispatcher, fetch: undiciFetch, allowedPorts: 'any', ...options });
-  /** Подделка fetch: один и тот же ответ на любой запрос. */
+  /** A fetch fake: the same response to any request. */
   const fakeFetch =
     (response: FetchResponseLike): FetchLike =>
     async () =>
@@ -80,7 +80,7 @@ describe('createSafeFetch: края', () => {
     });
 
   it.each([204, 205, 304])(
-    'статус %p, а реализация отдала пустой ПОТОК вместо null — ответ без тела, а не TypeError конструктора',
+    'status %p, and the implementation returned an empty STREAM instead of null: a bodyless response, not a constructor TypeError',
     async (status) => {
       const response = await createSafeFetch({
         dispatcher: {},
@@ -95,7 +95,7 @@ describe('createSafeFetch: края', () => {
     },
   );
 
-  it('HEAD и 304 с content-length больше потолка — ответ без тела, а не «тело слишком большое»', async () => {
+  it('HEAD and 304 with content-length above the ceiling: a bodyless response, not "body too large"', async () => {
     routes['/big'] = (_req, res) => {
       res.writeHead(200, { 'content-length': String(64 * 1024 * 1024) });
       res.end();
@@ -116,7 +116,7 @@ describe('createSafeFetch: края', () => {
     expect({ head, notModified }).toEqual({ head: 200, notModified: 304 });
   });
 
-  it('HEAD, а реализация отдала пустой поток и content-length больше потолка — ответ без тела', async () => {
+  it('HEAD, and the implementation returned an empty stream and content-length above the ceiling: a bodyless response', async () => {
     const response = await createSafeFetch({
       dispatcher: {},
       allowedPorts: 'any',
@@ -134,7 +134,7 @@ describe('createSafeFetch: края', () => {
     expect(response).toEqual({ status: 200, body: null });
   });
 
-  it('редирект на ответ без тела: url — последний адрес, redirected — true', async () => {
+  it('a redirect to a bodyless response: url is the last address, redirected is true', async () => {
     routes['/r'] = (_req, res) => {
       res.writeHead(302, { location: '/empty' });
       res.end();
@@ -151,7 +151,7 @@ describe('createSafeFetch: края', () => {
     });
   });
 
-  it('спрятанный редирект (opaqueredirect, статус 0) — TypeError, а не пустой ответ; manual — как есть', async () => {
+  it('a hidden redirect (opaqueredirect, status 0) is a TypeError, not an empty response; manual returns it as is', async () => {
     const opaque = fakeFetch({
       status: 0,
       type: 'opaqueredirect',
@@ -172,14 +172,14 @@ describe('createSafeFetch: края', () => {
     }).toEqual({ failure: true, manual: 0 });
   });
 
-  it('307 с телом-потоком — понятный TypeError до второго запроса; 307 с телом-строкой — тело уходит повторно', async () => {
+  it('307 with a stream body: a clear TypeError before the second request; 307 with a string body: the body is sent again', async () => {
     routes['/307'] = (_req, res) => {
       res.writeHead(307, { location: '/landing' });
       res.end();
     };
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(new TextEncoder().encode('тело'));
+        controller.enqueue(new TextEncoder().encode('body'));
         controller.close();
       },
     });
@@ -188,15 +188,16 @@ describe('createSafeFetch: края', () => {
     );
     const afterStream = seen.map(({ url }) => url);
     seen = [];
-    await (await safe()(`${base()}/307`, { method: 'POST', body: 'строка' })).text();
+    await (await safe()(`${base()}/307`, { method: 'POST', body: 'string' })).text();
     expect({
-      failure: failure instanceof TypeError && /тело-поток|поток, уже прочитанный/.test(failure.message),
+      failure:
+        failure instanceof TypeError && /body is a stream|stream that is already read/.test(failure.message),
       afterStream,
       replayed: seen.map(({ url, body }) => `${url}:${body}`),
-    }).toEqual({ failure: true, afterStream: ['/307'], replayed: ['/307:строка', '/landing:строка'] });
+    }).toEqual({ failure: true, afterStream: ['/307'], replayed: ['/307:string', '/landing:string'] });
   });
 
-  it('на другой origin не уходят заголовки из sensitiveHeaders (настоящий undici); на тот же — уходят', async () => {
+  it('headers from sensitiveHeaders do not go to another origin (real undici); they do go to the same one', async () => {
     routes['/cross'] = (_req, res) => {
       res.writeHead(302, { location: `${base('other.example')}/landing` });
       res.end();
@@ -216,7 +217,7 @@ describe('createSafeFetch: края', () => {
     ]);
   });
 
-  it('host исходного запроса не уходит на другой origin (undici host сам заменяет — проверка того, что передаёт safeFetch)', async () => {
+  it('the host of the original request does not go to another origin (undici replaces host itself; this checks what safeFetch passes)', async () => {
     const passed: Array<string | null> = [];
     const recording: FetchLike = async (_url, init) => {
       passed.push(new Headers(init?.headers as ConstructorParameters<typeof Headers>[0]).get('host'));
@@ -238,12 +239,12 @@ describe('createSafeFetch: края', () => {
     expect(passed).toEqual(['internal.corp', null]);
   });
 
-  it('sensitiveHeaders: не имя заголовка — исключение при создании', () => {
-    expect(() => safe({ sensitiveHeaders: ['плохое имя'] })).toThrow('sensitiveHeaders');
+  it('sensitiveHeaders: a non header name is an exception at creation', () => {
+    expect(() => safe({ sensitiveHeaders: ['bad name'] })).toThrow('sensitiveHeaders');
   });
 
-  it('таймер timeoutMs держит процесс до ответа и отпускает после: брошенное тело не мешает выйти', async () => {
-    // Таймеры с задержкой ровно timeoutMs: у undici свои таймеры, их здесь не считаем.
+  it('the timeoutMs timer holds the process until the response and releases it after: an abandoned body does not prevent exiting', async () => {
+    // Timers with a delay of exactly timeoutMs: undici has its own timers, they are not counted here.
     const TIMEOUT_MS = 4_321;
     const timers: NodeJS.Timeout[] = [];
     const original = global.setTimeout;
@@ -255,7 +256,7 @@ describe('createSafeFetch: края', () => {
       return timer;
     }) as never);
     routes['/slow-body'] = (_req, res) => {
-      res.write('начало');
+      res.write('start');
     };
     const response = await safe({ timeoutMs: TIMEOUT_MS })(`${base()}/slow-body`);
     const [timer] = timers;

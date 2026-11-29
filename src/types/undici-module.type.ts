@@ -1,6 +1,6 @@
 /**
- * То, что пакету нужно от модуля undici: `Agent` и `buildConnector`
- * (структурно — зависимости от undici у пакета нет, модуль передаёт вызывающий).
+ * What the package needs from the undici module: `Agent` and `buildConnector`
+ * (structural: the package has no dependency on undici, the caller passes the module).
  */
 export interface UndiciModule<D> {
   readonly Agent: new (options: Record<string, unknown>) => D;

@@ -1,8 +1,8 @@
 /**
- * Тело-поток: к редиректу оно уже прочитано, и отправить его второй раз нельзя.
- * Признак — форма, а не класс: у undici свои `FormData`/`Blob`, и белый список
- * классов отказал бы им; поток же у всех — `getReader`, асинхронный итератор
- * или `pipe` (поток Node).
+ * A stream body: by the redirect it is already read, and it cannot be sent a second time.
+ * The sign is the shape, not the class: undici has its own `FormData`/`Blob`, and an allowlist
+ * of classes would refuse them; a stream in every implementation has `getReader`, an async iterator
+ * or `pipe` (a Node stream).
  */
 export function isStreamBody(body: unknown): boolean {
   if (typeof body !== 'object' || body === null) {

@@ -13,7 +13,7 @@ import { reportBlocked } from './report-blocked';
 import type { ConnectionGuard } from './types/connection-guard.type';
 import { valueText } from './value-text';
 
-/** Собрать проверку; опечатка в настройках — исключение здесь, а не на запросе. */
+/** Build the check; a typo in the settings is an exception here, not on a request. */
 export function createConnectionGuard(options: ConnectionGuardOptions = {}): ConnectionGuard {
   const policy = compilePolicy(options);
   const ports = compileAllowedPorts(options.allowedPorts);
@@ -42,7 +42,7 @@ export function createConnectionGuard(options: ConnectionGuardOptions = {}): Con
       return reported(
         new BlockedDestinationError(
           host,
-          `порт ${valueText(port)} вне разрешённых (${allowed}) — настройка allowedPorts`,
+          `port ${valueText(port)} is outside the allowed ones (${allowed}): the allowedPorts setting`,
           undefined,
           BLOCK_STAGE.port,
         ),
@@ -52,7 +52,7 @@ export function createConnectionGuard(options: ConnectionGuardOptions = {}): Con
       return reported(
         new BlockedDestinationError(
           path,
-          `соединение через unix-сокет «${path}» (socketPath) — не сетевая цель`,
+          `connection through the unix socket "${path}" (socketPath) is not a network target`,
           undefined,
           BLOCK_STAGE.socketPath,
         ),

@@ -1,15 +1,15 @@
-# Библиотека — самостоятельный пакет (свой репозиторий). pnpm 11+ не запускает
-# install-скрипты зависимостей без явного решения.
+# The library is a standalone package (its own repository). pnpm 11+ does not run
+# dependency install scripts without an explicit decision.
 packages:
   - '.'
 allowBuilds:
-  # Нативный наблюдатель файлов jest-haste-map (jest 30.5+, режим --watch). Готовые бинарники — в
-  # необязательных пакетах @parcel/watcher-<платформа>; install-скрипт собирает из исходников только
-  # при npm_config_build_from_source=true, то есть без него ничего не теряется.
+  # Native file watcher of jest-haste-map (jest 30.5+, --watch mode). Prebuilt binaries are in
+  # the optional @parcel/watcher-<platform> packages; the install script builds from source only
+  # with npm_config_build_from_source=true, so nothing is lost without it.
   '@parcel/watcher': false
 engineStrict: true
 minimumReleaseAgeExclude:
-  # Инструменты разработки того же автора ставятся сразу после их публикации.
+  # Dev tools by the same author are installed right after they are published.
   - '@hoshinotatsuya/arch-gates'
   - '@hoshinotatsuya/jest-groups'
   - '@hoshinotatsuya/node-guard'

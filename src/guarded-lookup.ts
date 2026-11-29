@@ -18,44 +18,44 @@ import type { ResolveAllAddresses } from './types/resolve-all-addresses.type';
 
 export type { ResolveAllAddresses } from './types/resolve-all-addresses.type';
 
-/** Колбэк `dns.lookup`: один адрес и семейство, либо массив при `all: true`. */
+/** The `dns.lookup` callback: one address and family, or an array with `all: true`. */
 export type LookupCallback = (
   err: NodeJS.ErrnoException | null,
   address: string | LookupAddress[],
   family?: number,
 ) => void;
 
-/** Форма `dns.lookup` — годится как `lookup` в `net`/`tls`/`http(s).Agent` и undici `connect`. */
+/** The `dns.lookup` shape: fits as `lookup` in `net`/`tls`/`http(s).Agent` and undici `connect`. */
 export interface GuardedLookupFunction {
   (hostname: string, options: LookupOptions | number, callback: LookupCallback): void;
   (hostname: string, callback: LookupCallback): void;
 }
 
 export interface GuardedLookupOptions extends NetGuardPolicy {
-  /** Свой резолвер вместо встроенного (свой DNS, тесты без сети). Может вернуть отмену. */
+  /** A custom resolver instead of the built-in one (own DNS, tests without network). May return a cancel. */
   readonly resolve?: ResolveAllAddresses;
   /**
-   * Встроенный резолвер: `'c-ares'` (по умолчанию; пул потоков не занимает,
-   * таймаут отменяет запрос) или `'system'` (getaddrinfo: `/etc/hosts`,
-   * nsswitch; поток пула занят до ответа, одновременных — не больше общего
-   * потолка процесса). Вместе с `resolve` — исключение.
+   * Built-in resolver: `'c-ares'` (the default; does not occupy the thread pool,
+   * the timeout cancels the query) or `'system'` (getaddrinfo: `/etc/hosts`,
+   * nsswitch; the pool thread is busy until the answer, no more concurrent ones than the shared
+   * process ceiling). Together with `resolve` it is an exception.
    */
   readonly resolver?: DnsResolverKind;
-  /** Потолок ожидания резолвера, мс (`NET_GUARD_DEFAULTS.lookupTimeoutMs`); не ответил — ошибка `ETIMEOUT`. */
+  /** Resolver wait ceiling, ms (`NET_GUARD_DEFAULTS.lookupTimeoutMs`); no answer gives an `ETIMEOUT` error. */
   readonly lookupTimeoutMs?: number;
-  /** Хук аудита: каждый отказ защиты (см. `OnBlocked`). */
+  /** Audit hook: every guard rejection (see `OnBlocked`). */
   readonly onBlocked?: OnBlocked;
 }
 
-/** Код ошибки резолвера, не ответившего за потолок, — как у `dns`. */
+/** Error code of a resolver that did not answer within the ceiling, as in `dns`. */
 const LOOKUP_TIMEOUT_CODE = 'ETIMEOUT';
 
-/** Отказ — одним аргументом, как у `dns.lookup`: адреса при ошибке нет. */
+/** A rejection with one argument, as in `dns.lookup`: there is no address on error. */
 const fail = (callback: LookupCallback, error: NodeJS.ErrnoException): void => {
   (callback as (err: NodeJS.ErrnoException) => void)(error);
 };
 
-/** Ответ в форме, которую просили: массив при `all: true`, иначе первый адрес и семейство. */
+/** The answer in the requested form: an array with `all: true`, otherwise the first address and family. */
 const answer = (callback: LookupCallback, all: boolean, addresses: LookupAddress[]): void => {
   if (all) {
     callback(null, addresses);
@@ -66,35 +66,35 @@ const answer = (callback: LookupCallback, all: boolean, addresses: LookupAddress
 };
 
 /**
- * `lookup` для HTTP-клиента, который проверяет ровно те адреса, с которыми
- * клиент СОЕДИНИТСЯ: разрешает имя во все адреса и отказывает, если ХОТЯ БЫ
- * ОДИН не публичный (а не «первый публичный — значит можно»). Так закрывается
- * DNS-ребиндинг между проверкой и соединением: второго разрешения, которое
- * злоумышленник мог бы подменить, нет.
+ * A `lookup` for an HTTP client that checks exactly the addresses the
+ * client WILL CONNECT to: resolves the name into all addresses and refuses if AT LEAST
+ * ONE is not public (rather than "the first one is public, so it is fine"). This closes
+ * DNS rebinding between the check and the connection: there is no second resolution
+ * an attacker could swap.
  *
- * Резолвер по умолчанию — c-ares (`dns.Resolver`): пул потоков libuv он не
- * занимает, и таймаут ОТМЕНЯЕТ запрос. `dns.lookup` (getaddrinfo) — только
- * `resolver: 'system'`: его поток пула таймаут не освобождает.
+ * The default resolver is c-ares (`dns.Resolver`): it does not occupy the libuv thread pool,
+ * and the timeout CANCELS the query. `dns.lookup` (getaddrinfo) is used only with
+ * `resolver: 'system'`: the timeout does not free its pool thread.
  *
- * В резолвер уходит имя в том виде, в котором его проверили (WHATWG URL:
- * нижний регистр, punycode), а не сырая строка вызывающего. Литерал адреса в
- * DNS не уходит вовсе.
+ * The resolver receives the name in the form it was checked in (WHATWG URL:
+ * lower case, punycode), not the caller's raw string. An address literal
+ * never goes to DNS.
  *
- * Поддерживает `all: true` (его зовёт `net` при `autoSelectFamily`), `family`
- * (числом или в объекте), `hints`, `order` — они уходят в резолвер.
- * Отказ — `BlockedDestinationError` с кодом
- * `NET_GUARD_ERROR_CODE.blockedDestination`; ошибка резолвера отдаётся как
- * есть, синхронное исключение резолвера — тоже ошибкой в колбэк. Колбэк
- * зовётся ровно один раз.
+ * Supports `all: true` (`net` calls it with `autoSelectFamily`), `family`
+ * (as a number or in an object), `hints`, `order`: they go to the resolver.
+ * A rejection is a `BlockedDestinationError` with the code
+ * `NET_GUARD_ERROR_CODE.blockedDestination`; a resolver error is passed as
+ * is, a synchronous resolver exception also becomes an error in the callback. The callback
+ * is called exactly once.
  *
- * ВНИМАНИЕ: одного `lookup` в агенте МАЛО. Если хост запроса — литерал адреса
- * (`http://169.254.169.254/`), `net` соединяется без `lookup`, и эта функция
- * не вызывается вовсе. Для `node:http(s)` — `createGuardedHttpAgent` /
- * `createGuardedHttpsAgent`, для undici — `createGuardedConnect`, для http2 —
+ * WARNING: a `lookup` in the agent alone is NOT ENOUGH. If the request host is an address literal
+ * (`http://169.254.169.254/`), `net` connects without `lookup`, and this function
+ * is not called at all. For `node:http(s)` use `createGuardedHttpAgent` /
+ * `createGuardedHttpsAgent`, for undici `createGuardedConnect`, for http2
  * `createGuardedHttp2Connect`.
  */
 export function createGuardedLookup(options: GuardedLookupOptions = {}): GuardedLookupFunction {
-  // Опечатка в настройках — исключение здесь, при создании, а не на запросе.
+  // A typo in the settings is an exception here, at creation, not on a request.
   const policy = compilePolicy(options);
   const resolve = pickResolve(options);
   const timeoutMs = lookupTimeoutMs(options.lookupTimeoutMs);
@@ -112,7 +112,7 @@ export function createGuardedLookup(options: GuardedLookupOptions = {}): Guarded
   ): void {
     const callback = typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback;
     if (typeof callback !== 'function') {
-      throw new TypeError('guardedLookup: колбэк обязателен');
+      throw new TypeError('guardedLookup: a callback is required');
     }
     let requested: LookupOptions;
     if (typeof optionsOrCallback === 'function') {
@@ -124,15 +124,15 @@ export function createGuardedLookup(options: GuardedLookupOptions = {}): Guarded
     }
     const all = requested.all === true;
 
-    // Имя от `net` порта не несёт; `[адрес]:порт` здесь — не имя, а отказ.
+    // A name from `net` carries no port; `[address]:port` here is not a name but a rejection.
     const classified = classifyHost(hostname, policy, HOST_PORT_MODE.forbid);
     if (classified.reason !== null) {
-      // Асинхронно, как у dns.lookup: вызывающий не ждёт колбэк до возврата.
+      // Asynchronously, as in dns.lookup: the caller does not expect the callback before the return.
       process.nextTick(refuse, callback, new BlockedDestinationError(hostname, classified.reason));
       return;
     }
     if (classified.literal) {
-      // Литерал уже проверен по форме; резолверу (c-ares) он — не имя.
+      // The literal is already checked by form; for the resolver (c-ares) it is not a name.
       const address = classified.hostname.replace(IP_ADDRESS_SYNTAX.brackets, '$1');
       process.nextTick(answer, callback, all, [{ address, family: isIP(address) }]);
       return;
@@ -143,17 +143,17 @@ export function createGuardedLookup(options: GuardedLookupOptions = {}): Guarded
     let cancel: (() => void) | undefined;
     const timer = setTimeout(() => {
       settled = true;
-      // Отменяемый резолвер (c-ares) снимает запрос; getaddrinfo — нет, его поток держит потолок.
+      // A cancellable resolver (c-ares) removes the query; getaddrinfo does not, its thread holds the ceiling.
       cancel?.();
       fail(
         callback,
-        Object.assign(new Error(`резолвер не ответил за ${timeoutMs} мс: ${hostname}`), {
+        Object.assign(new Error(`resolver did not answer within ${timeoutMs} ms: ${hostname}`), {
           code: LOOKUP_TIMEOUT_CODE,
           hostname,
         }),
       );
     }, timeoutMs);
-    // Таймер не держит процесс: поздний ответ резолвера просто отбрасывается.
+    // The timer does not hold the process: a late resolver answer is simply discarded.
     timer.unref();
 
     const onAnswer = (error: NodeJS.ErrnoException | null, addresses: LookupAddress[]): void => {
@@ -171,7 +171,7 @@ export function createGuardedLookup(options: GuardedLookupOptions = {}): Guarded
           callback,
           new BlockedDestinationError(
             hostname,
-            `имя «${name}» не разрешилось ни в один адрес`,
+            `name "${name}" did not resolve to any address`,
             undefined,
             BLOCK_STAGE.emptyAnswer,
           ),
@@ -184,7 +184,7 @@ export function createGuardedLookup(options: GuardedLookupOptions = {}): Guarded
           callback,
           new BlockedDestinationError(
             hostname,
-            `имя «${name}» разрешается в непубличный адрес ${blocked.address}`,
+            `name "${name}" resolves to the non-public address ${blocked.address}`,
             blocked.address,
             BLOCK_STAGE.address,
           ),
@@ -197,7 +197,7 @@ export function createGuardedLookup(options: GuardedLookupOptions = {}): Guarded
     try {
       cancel = resolve(name, { ...requested, all: true }, onAnswer) ?? undefined;
     } catch (error) {
-      // Синхронное исключение резолвера — ошибка в колбэк, ровно одна: таймер снят.
+      // A synchronous resolver exception is an error in the callback, exactly one: the timer is cleared.
       if (!settled) {
         settled = true;
         clearTimeout(timer);
@@ -207,5 +207,5 @@ export function createGuardedLookup(options: GuardedLookupOptions = {}): Guarded
   };
 }
 
-/** `createGuardedLookup()` со встроенной политикой и резолвером c-ares. */
+/** `createGuardedLookup()` with the built-in policy and the c-ares resolver. */
 export const guardedLookup: GuardedLookupFunction = createGuardedLookup();

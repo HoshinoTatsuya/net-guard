@@ -5,17 +5,17 @@ import { BlockedDestinationError } from './blocked-destination.error';
 import { createGuardedHttp2Connect } from './guarded-http2-connect';
 import type { ResolveAllAddresses } from './types/resolve-all-addresses.type';
 
-/** http2 идёт мимо агентов http(s): защита сессии — против настоящего h2c-сервера на loopback. */
+/** http2 goes around the http(s) agents: the session guard against a real h2c server on loopback. */
 describe('createGuardedHttp2Connect', () => {
   let server: Http2Server;
   let port = 0;
   let sessions = 0;
-  /** Соединения сервера: close() http2 ждёт каждое — оставшееся от упавшего теста держало бы jest. */
+  /** Server connections: http2 close() waits for each one; one left over from a failed test would hold jest. */
   const sockets = new Set<Socket>();
 
   beforeAll(async () => {
     server = createServer();
-    // TCP-соединения, а не сессии: «соединения нет» — сильнее, чем «сессии нет».
+    // TCP connections, not sessions: "no connection" is stronger than "no session".
     server.on('connection', (socket: Socket) => {
       sessions++;
       sockets.add(socket);
@@ -39,19 +39,19 @@ describe('createGuardedHttp2Connect', () => {
     sessions = 0;
   });
 
-  /** Ошибка сессии (или «соединено», если сессия поднялась). */
+  /** The session error (or "connected" if the session came up). */
   const outcome = (session: ReturnType<typeof http2Connect>) =>
-    new Promise<Error | 'соединено'>((done) => {
+    new Promise<Error | 'connected'>((done) => {
       session.once('error', (error) => done(error));
       session.once('connect', () => {
         session.close();
-        done('соединено');
+        done('connected');
       });
     });
 
-  it('контроль: обычный http2.connect к 127.0.0.1 соединяется (фикстура рабочая)', async () => {
+  it('control: a plain http2.connect to 127.0.0.1 connects (the fixture works)', async () => {
     const session = http2Connect(`http://127.0.0.1:${port}`);
-    // Полный ответ на запрос: сервер точно увидел соединение до проверки счётчика.
+    // A full response to the request: the server has surely seen the connection before the counter check.
     const status = await new Promise<unknown>((done) => {
       const stream = session.request({ ':path': '/' });
       stream.on('response', (headers) => done(headers[':status']));
@@ -61,18 +61,18 @@ describe('createGuardedHttp2Connect', () => {
     expect({ status, sessions }).toEqual({ status: 200, sessions: 1 });
   });
 
-  /** Исключение вызова connect (отказ по форме хоста, литералу, порту). */
+  /** An exception of the connect call (rejection by host form, literal, port). */
   const thrown = (run: () => unknown): unknown => {
     try {
       run();
-      return 'без исключения';
+      return 'no exception';
     } catch (error) {
       return error;
     }
   };
 
   it.each(['127.0.0.1', '[::1]', '[::ffff:127.0.0.1]'])(
-    'литерал %s — отказ исключением, соединения нет',
+    'literal %s: rejection by exception, no connection',
     async (host) => {
       const connect = createGuardedHttp2Connect({ allowedPorts: 'any' });
       const error = thrown(() => connect(`http://${host}:${port}`));
@@ -84,12 +84,12 @@ describe('createGuardedHttp2Connect', () => {
     },
   );
 
-  it('порт вне разрешённых — отказ (по умолчанию 80/443)', () => {
+  it('a port outside the allowed ones is rejected (80/443 by default)', () => {
     const error = thrown(() => createGuardedHttp2Connect()(`https://api.example.com:${port}`));
     expect((error as BlockedDestinationError).stage).toBe('port');
   });
 
-  it('имя → защищённый lookup: во внутренний адрес — отказ; не найдено — ошибка резолвера (защита пропустила)', async () => {
+  it('name -> guarded lookup: an internal address is rejected; not found is a resolver error (the guard let it through)', async () => {
     const table: Record<string, string> = { 'evil.example': '127.0.0.1' };
     const resolve: ResolveAllAddresses = (hostname, _options, callback) => {
       const address = table[hostname];

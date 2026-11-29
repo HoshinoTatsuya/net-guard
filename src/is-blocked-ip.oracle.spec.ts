@@ -5,12 +5,12 @@ import { BLOCKED_IPV6_SUBNETS } from './constants/blocked-ipv6-subnets.constant'
 import { isBlockedIp } from './is-blocked-ip';
 
 /**
- * Независимый эталон — `node:net` BlockList по тем же спискам. Пакет решает
- * собственным разборщиком; здесь проверяется, что собственный разборщик не расходится с эталоном на
- * случайных адресах, включая адреса у самых границ диапазонов.
+ * An independent oracle: `node:net` BlockList over the same lists. The package decides
+ * with its own parser; this checks that its own parser does not diverge from the oracle on
+ * random addresses, including addresses at the very edges of the ranges.
  *
- * Встроенный IPv4 (mapped, NAT64) эталон решает иначе по построению, поэтому
- * эти префиксы сверяются отдельными явными случаями в public-destination.spec.
+ * The oracle decides embedded IPv4 (mapped, NAT64) differently by construction, so
+ * these prefixes are checked by separate explicit cases in public-destination.spec.
  */
 const oracle = new BlockList();
 for (const subnet of BLOCKED_IPV4_SUBNETS) {
@@ -21,9 +21,9 @@ for (const subnet of BLOCKED_IPV6_SUBNETS) {
   const [network = '', prefix = ''] = subnet.split('/');
   oracle.addSubnet(network, Number(prefix), 'ipv6');
 }
-// Всё вне глобального unicast 2000::/3 — не публичное: дополнение до него.
-// Отдельным списком и только для IPv6: правило `::/3` BlockList применяет и к
-// IPv4 (через mapped-форму), и все IPv4 стали бы «запрещёнными».
+// Everything outside global unicast 2000::/3 is not public: the complement of it.
+// A separate list and only for IPv6: BlockList applies the `::/3` rule to
+// IPv4 too (through the mapped form), and all IPv4 would become "forbidden".
 const outsideUnicast = new BlockList();
 for (const [network, prefix] of [
   ['::', 3],
@@ -33,7 +33,7 @@ for (const [network, prefix] of [
   outsideUnicast.addSubnet(network, prefix, 'ipv6');
 }
 
-/** Детерминированный генератор: падение воспроизводится тем же зерном. */
+/** A deterministic generator: a failure reproduces with the same seed. */
 const random = (() => {
   let state = 0x9e3779b9;
   return (): number => {
@@ -52,8 +52,8 @@ const ipv4ToInt = (text: string): number =>
 const intToIpv4 = (value: number): string =>
   [24, 16, 8, 0].map((shift) => Math.floor(value / 2 ** shift) % 256).join('.');
 
-describe('isBlockedIp совпадает с BlockList', () => {
-  it('на случайных IPv4', () => {
+describe('isBlockedIp matches BlockList', () => {
+  it('on random IPv4', () => {
     const mismatches: string[] = [];
     for (let i = 0; i < SAMPLES; i++) {
       const address = [byte(), byte(), byte(), byte()].join('.');
@@ -64,7 +64,7 @@ describe('isBlockedIp совпадает с BlockList', () => {
     expect(mismatches).toEqual([]);
   });
 
-  it('на границах каждой IPv4-подсети (первый, последний и соседние адреса)', () => {
+  it('on the edges of every IPv4 subnet (first, last and neighbouring addresses)', () => {
     const cases: string[] = [];
     for (const subnet of BLOCKED_IPV4_SUBNETS) {
       const [network = '', prefixText = ''] = subnet.split('/');
@@ -79,17 +79,17 @@ describe('isBlockedIp совпадает с BlockList', () => {
         }
       }
     }
-    // Выборка не выродилась: по шесть адресов на подсеть, за вычетом краёв пространства.
+    // The sample did not degenerate: six addresses per subnet, minus the edges of the space.
     expect(cases.length).toBeGreaterThan(BLOCKED_IPV4_SUBNETS.length * 4);
     const mismatches = cases.filter((address) => isBlockedIp(address) !== oracle.check(address, 'ipv4'));
     expect(mismatches).toEqual([]);
   });
 
-  it('на случайных IPv6 вне префиксов со встроенным IPv4', () => {
+  it('on random IPv6 outside the prefixes with an embedded IPv4', () => {
     const mismatches: string[] = [];
     let compared = 0;
     for (let i = 0; i < SAMPLES; i++) {
-      // Половина — из заблокированных префиксов (первые байты фиксированы), половина — любые.
+      // Half from the blocked prefixes (the first bytes are fixed), half arbitrary.
       const groups = Array.from({ length: 8 }, () => ((byte() << 8) | byte()).toString(16));
       if (i % 2 === 0) {
         const pick = BLOCKED_IPV6_SUBNETS[i % BLOCKED_IPV6_SUBNETS.length] ?? '::/96';

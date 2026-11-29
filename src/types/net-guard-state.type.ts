@@ -1,16 +1,16 @@
 import type { BlockStage } from './block-stage.type';
 
-/** Изменяемое состояние пакета на процесс: счётчики отказов и системных поисков. */
+/** Mutable per-process package state: rejection counters and system lookups. */
 export interface NetGuardState {
-  /** Отказы защиты по шагам. */
+  /** Guard rejections by step. */
   readonly blocked: Map<BlockStage, number>;
-  /** Системных поисков (`getaddrinfo`) сейчас в пуле libuv — до НАСТОЯЩЕГО ответа, а не до таймаута. */
+  /** System lookups (`getaddrinfo`) currently in the libuv pool, until the REAL answer, not until the timeout. */
   systemInFlight: number;
-  /** Системных поисков отказано сверх потолка (очередь ожидания полна). */
+  /** System lookups refused beyond the ceiling (the wait queue is full). */
   systemRefused: number;
   /**
-   * Поиски, ждущие слота: получают освобождённый слот по очереди. Поле
-   * необязательное — состояние могла создать копия пакета старше 0.7.0.
+   * Lookups waiting for a slot: they get a released slot in turn. The field
+   * is optional: the state could have been created by a package copy older than 0.7.0.
    */
   systemWaiting?: Array<(release: () => void) => void>;
 }

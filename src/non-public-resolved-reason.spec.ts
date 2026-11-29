@@ -19,61 +19,61 @@ describe('nonPublicResolvedReason', () => {
     'empty.example': [],
   });
 
-  it('имя с публичными адресами проходит', async () => {
+  it('a name with public addresses passes', async () => {
     await expect(nonPublicResolvedReason('public.example', lookup)).resolves.toBeNull();
   });
 
-  it('хотя бы ОДИН внутренний адрес — отказ (а не «первый ответ публичный»)', async () => {
+  it('at least ONE internal address is a rejection (not "the first answer is public")', async () => {
     await expect(nonPublicResolvedReason('rebind.example', lookup)).resolves.toContain('10.0.0.5');
   });
 
-  it('встроенный IPv4 в ответе резолвера — решение по нему', async () => {
-    await expect(nonPublicResolvedReason('mapped.example', lookup)).resolves.toContain('непубличный');
+  it('an embedded IPv4 in the resolver answer: the decision is made by it', async () => {
+    await expect(nonPublicResolvedReason('mapped.example', lookup)).resolves.toContain('non-public');
   });
 
-  it('отказ резолвера — отказ, а не пропуск', async () => {
-    await expect(nonPublicResolvedReason('missing.example', lookup)).resolves.toContain('не разрешилось');
+  it('a resolver failure is a rejection, not a pass', async () => {
+    await expect(nonPublicResolvedReason('missing.example', lookup)).resolves.toContain('did not resolve');
   });
 
-  it('пустой ответ резолвера — отказ', async () => {
-    await expect(nonPublicResolvedReason('empty.example', lookup)).resolves.toContain('ни в один адрес');
+  it('an empty resolver answer is a rejection', async () => {
+    await expect(nonPublicResolvedReason('empty.example', lookup)).resolves.toContain('to any address');
   });
 
-  it('форма имени проверяется ДО DNS: резолвер не вызывается', async () => {
+  it('the name form is checked BEFORE DNS: the resolver is not called', async () => {
     const spy = jest.fn<ReturnType<HostLookup>, Parameters<HostLookup>>();
     await expect(nonPublicResolvedReason('npm.corp', spy)).resolves.toContain('.corp');
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('литерал публичного адреса не уходит в DNS', async () => {
+  it('a public address literal does not go to DNS', async () => {
     const spy = jest.fn<ReturnType<HostLookup>, Parameters<HostLookup>>();
     await expect(nonPublicResolvedReason('8.8.8.8', spy)).resolves.toBeNull();
     await expect(nonPublicResolvedReason('[2606:4700::1111]', spy)).resolves.toBeNull();
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('голый IPv6-литерал (без скобок) классифицируется, а не роняет промис', async () => {
-    // Прежде: `new URL('http://2606:4700::1111/')` бросал, и промис отклонялся
-    // исключением вместо ответа — у вызывающего это «ошибка», а не «можно/нельзя».
+  it('a bare IPv6 literal (without brackets) is classified instead of rejecting the promise', async () => {
+    // Previously: `new URL('http://2606:4700::1111/')` threw, and the promise was rejected
+    // with an exception instead of an answer: for the caller that is "an error", not "allowed/forbidden".
     const spy = jest.fn<ReturnType<HostLookup>, Parameters<HostLookup>>();
     await expect(nonPublicResolvedReason('2606:4700::1111', spy)).resolves.toBeNull();
-    await expect(nonPublicResolvedReason('::1', spy)).resolves.toBe('адрес [::1] не публичный');
+    await expect(nonPublicResolvedReason('::1', spy)).resolves.toBe('address [::1] is not public');
     await expect(nonPublicResolvedReason('::ffff:10.0.0.1', spy)).resolves.toBe(
-      'адрес [::ffff:a00:1] не публичный',
+      'address [::ffff:a00:1] is not public',
     );
     await expect(nonPublicResolvedReason('fe80::1%eth0', spy)).resolves.toBe(
-      'адрес [fe80::1%eth0] не публичный',
+      'address [fe80::1%eth0] is not public',
     );
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('allowPort: порт снимается и в проверке с резолвером, в DNS уходит имя без порта', async () => {
+  it('allowPort: the port is stripped in the resolver check too, the name without the port goes to DNS', async () => {
     await expect(
       nonPublicResolvedReason('public.example:8443', lookup, { allowPort: true }),
     ).resolves.toBeNull();
     await expect(
       nonPublicResolvedReason('rebind.example:8443', lookup, { allowPort: true }),
     ).resolves.toContain('10.0.0.5');
-    await expect(nonPublicResolvedReason('public.example:8443', lookup)).resolves.toContain('указан порт');
+    await expect(nonPublicResolvedReason('public.example:8443', lookup)).resolves.toContain('has port');
   });
 });

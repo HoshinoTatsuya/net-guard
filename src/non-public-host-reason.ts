@@ -3,23 +3,23 @@ import { compilePolicy } from './compile-policy';
 import type { NonPublicHostOptions } from './types/net-guard-policy.type';
 
 /**
- * Почему хост цели не публичный, или null, если публичный.
+ * Why the target host is not public, or null if it is public.
  *
- * Хост приводится к виду, в котором его поймёт HTTP-клиент, парсером WHATWG
- * URL: `2130706433`, `0x7f.1` и `0177.0.0.1` становятся 127.0.0.1 и не проходят
- * мимо списка. Имя без точки, `*.localhost`, `*.local`, `*.internal` и прочие
- * специальные зоны публично не резолвятся — это всегда чья-то внутренняя сеть.
+ * The host is brought to the form in which the HTTP client will understand it, by the WHATWG
+ * URL parser: `2130706433`, `0x7f.1` and `0177.0.0.1` become 127.0.0.1 and do not slip
+ * past the list. A dotless name, `*.localhost`, `*.local`, `*.internal` and other
+ * special-use zones do not resolve publicly: it is always somebody's internal network.
  *
- * IPv6 — в скобках или голым литералом (`::1`, `2606:4700::1111`); зона
- * (`fe80::1%eth0`, `[fe80::1%25eth0]`) снимается для классификации, но адрес
- * с зоной — всегда отказ. Порт (`example.com:8080`) — отказ, если не задано
- * `allowPort: true`; `[IPv6]:порт` без опции снимается (как до 0.2.0), при
- * явном `allowPort: false` — тоже отказ.
+ * IPv6 in brackets or as a bare literal (`::1`, `2606:4700::1111`); a zone
+ * (`fe80::1%eth0`, `[fe80::1%25eth0]`) is stripped for classification, but an address
+ * with a zone is always a rejection. A port (`example.com:8080`) is a rejection unless
+ * `allowPort: true` is set; `[IPv6]:port` is stripped without the option (as before 0.2.0), with
+ * an explicit `allowPort: false` it is a rejection too.
  *
- * `options` — дополнительные подсети и зоны имён поверх встроенных.
+ * `options`: extra subnets and name zones on top of the built-in ones.
  *
- * DNS здесь не спрашивается: имя, которое резолвится во внутренний адрес,
- * ловит `nonPublicResolvedReason`, `guardedLookup` или проверка адреса соединения.
+ * DNS is not asked here: a name that resolves to an internal address
+ * is caught by `nonPublicResolvedReason`, `guardedLookup` or the connection address check.
  */
 export function nonPublicHostReason(host: string, options?: NonPublicHostOptions): string | null {
   return classifyHost(host, compilePolicy(options), hostPortMode(options?.allowPort)).reason;

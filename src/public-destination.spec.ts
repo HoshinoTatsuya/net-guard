@@ -1,10 +1,10 @@
 import { isBlockedIp, nonPublicHostReason } from './index';
 
 /**
- * Корпус собран из форм, которые реально доходят до цели: замер libcurl 8.17.0
- * на локальной канарейке доставил запрос по `localhost`, `2130706433`, `0x7f.1`,
- * `0177.0.0.1` и `[::ffff:127.0.0.1]`. Рядом — публичные адреса у самых границ
- * запрещённых диапазонов: проверка, закрывающая лишнее, снимает клиентские цели.
+ * The corpus is built from forms that actually reach the target: a libcurl 8.17.0 measurement
+ * against a local canary delivered the request for `localhost`, `2130706433`, `0x7f.1`,
+ * `0177.0.0.1` and `[::ffff:127.0.0.1]`. Next to them are public addresses at the very edges
+ * of the forbidden ranges: a check that closes too much takes away client targets.
  */
 const NON_PUBLIC_HOSTS = [
   '127.0.0.1',
@@ -41,7 +41,7 @@ const NON_PUBLIC_HOSTS = [
   'ff02::1',
   '2001:db8::1',
   '2002:7f00:1::1',
-  // Добавлены в 0.1.1: в пакете этих диапазонов не было.
+  // Added in 0.1.1: the package did not have these ranges.
   '3fff::1',
   '3fff:fff::1',
   '5f00::1',
@@ -89,57 +89,57 @@ const PUBLIC_HOSTS = [
   '2a00:1450:4001:80b::200e',
   '[2606:4700:4700::1111]',
   '2001:4860:4860::8888',
-  // Граница 3fff::/20: следующий адрес — обычный глобальный unicast.
+  // The 3fff::/20 edge: the next address is ordinary global unicast.
   '3fff:1000::1',
   '::ffff:8.8.8.8',
   '64:ff9b::808:808',
 ];
 
 describe('nonPublicHostReason', () => {
-  it('каждая внутренняя форма хоста получает причину отказа', () => {
+  it('every internal host form gets a rejection reason', () => {
     expect(NON_PUBLIC_HOSTS.filter((host) => nonPublicHostReason(host) === null)).toEqual([]);
   });
 
-  it('публичные хосты, в том числе у самых границ диапазонов, проходят', () => {
+  it('public hosts pass, including those at the very edges of the ranges', () => {
     expect(
       PUBLIC_HOSTS.map((host) => [host, nonPublicHostReason(host)]).filter(([, reason]) => reason !== null),
     ).toEqual([]);
   });
 
-  it('причина называет, что именно не так', () => {
-    expect(nonPublicHostReason('2130706433')).toBe('адрес 127.0.0.1 не публичный');
-    expect(nonPublicHostReason('intranet')).toBe('имя «intranet» без точки публично не резолвится');
+  it('the reason names what exactly is wrong', () => {
+    expect(nonPublicHostReason('2130706433')).toBe('address 127.0.0.1 is not public');
+    expect(nonPublicHostReason('intranet')).toBe('name "intranet" without a dot does not resolve publicly');
     expect(nonPublicHostReason('printer.local')).toBe(
-      'имя «printer.local» в зоне .local публично не резолвится',
+      'name "printer.local" in zone .local does not resolve publicly',
     );
   });
 });
 
-describe('isBlockedIp (адрес установленного соединения)', () => {
-  it('отказывает внутренним адресам в тех формах, в которых их отдаёт libcurl', () => {
+describe('isBlockedIp (address of the established connection)', () => {
+  it('rejects internal addresses in the forms libcurl gives them', () => {
     const blocked = ['127.0.0.1', '10.42.0.47', '169.254.169.254', '::1', '::ffff:127.0.0.1', 'fe80::1'];
 
     expect(blocked.filter((ip) => !isBlockedIp(ip))).toEqual([]);
   });
 
-  it('пропускает публичные адреса', () => {
+  it('lets public addresses through', () => {
     const allowed = ['8.8.8.8', '93.184.216.34', '2606:4700:4700::1111', '::ffff:8.8.8.8'];
 
     expect(allowed.filter((ip) => isBlockedIp(ip))).toEqual([]);
   });
 
-  it('то, что не разбирается как адрес, — отказ, а не пропуск', () => {
+  it('what does not parse as an address is a rejection, not a pass', () => {
     expect(['', 'garbage', '1.2.3', '1::2::3', '::ffff:999.0.0.1'].filter((ip) => !isBlockedIp(ip))).toEqual(
       [],
     );
   });
 
-  it('октет с ведущим нулём (восьмеричная форма для libcurl) — отказ, а не «публичный»', () => {
-    // 012.0.0.1 libcurl читает как 10.0.0.1; прежний разбор — как 12.0.0.1.
+  it('an octet with a leading zero (octal form for libcurl) is a rejection, not "public"', () => {
+    // libcurl reads 012.0.0.1 as 10.0.0.1; the previous parser read it as 12.0.0.1.
     expect(
       ['012.0.0.1', '0177.0.0.1', '8.8.8.08', '::ffff:012.0.0.1'].filter((ip) => !isBlockedIp(ip)),
     ).toEqual([]);
-    // Контроль: ноль сам по себе — обычный октет.
+    // Control: a zero by itself is an ordinary octet.
     expect(isBlockedIp('8.8.0.8')).toBe(false);
   });
 });

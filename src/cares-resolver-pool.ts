@@ -1,15 +1,15 @@
 import { getServers, Resolver } from 'node:dns';
 
 /**
- * Резолверы c-ares по одному на поиск. `cancel()` у c-ares отменяет ВСЕ
- * запросы резолвера, поэтому общий резолвер на процесс таймаутом одного
- * поиска отменил бы чужие. Создание стоит ~0.2 мс (канал c-ares), поэтому
- * завершённые резолверы переиспользуются; отменённые — нет (их ECANCELLED ещё
- * в пути). Серверы — `dns.getServers()` на момент поиска: новый `Resolver` не
- * видит `dns.setServers()` потребителя, а читает resolv.conf.
+ * c-ares resolvers, one per lookup. `cancel()` in c-ares cancels ALL
+ * queries of the resolver, so a shared per-process resolver would cancel other lookups
+ * on the timeout of one. Creation costs ~0.2 ms (a c-ares channel), so
+ * finished resolvers are reused; cancelled ones are not (their ECANCELLED is still
+ * on the way). Servers are `dns.getServers()` at lookup time: a new `Resolver` does not
+ * see the consumer's `dns.setServers()`, it reads resolv.conf.
  */
 export class CaresResolverPool {
-  /** Сколько свободных резолверов держать. */
+  /** How many free resolvers to keep. */
   static readonly #idleLimit = 16;
   static readonly #idle: Resolver[] = [];
   static #servers = '';
@@ -30,7 +30,7 @@ export class CaresResolverPool {
     return resolver;
   }
 
-  /** Вернуть резолвер, чей поиск ЗАВЕРШИЛСЯ (не отменён); серверы сменились — не возвращается. */
+  /** Return a resolver whose lookup FINISHED (not cancelled); if the servers changed, it is not returned. */
   static release(resolver: Resolver): void {
     if (
       CaresResolverPool.#idle.length < CaresResolverPool.#idleLimit &&

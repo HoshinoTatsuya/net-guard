@@ -1,7 +1,7 @@
 import type { GuardedConnectOptions } from './guarded-connect-options.type';
 
-/** Настройки защищённого dispatcher undici: защита, `connect` (TLS, таймауты) и настройки `Agent`. */
+/** Settings of the guarded undici dispatcher: the guard, `connect` (TLS, timeouts) and `Agent` settings. */
 export interface GuardedDispatcherOptions extends GuardedConnectOptions {
-  /** Настройки `undici.Agent` (`keepAliveTimeout`, `connections`…); `connect` здесь — исключение, он свой. */
+  /** `undici.Agent` settings (`keepAliveTimeout`, `connections`…); `connect` is the exception here, it is our own. */
   readonly agent?: Record<string, unknown>;
 }

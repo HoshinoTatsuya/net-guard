@@ -7,18 +7,18 @@ import { createGuardedAgents } from './guarded-agent';
 import type { GuardedClientLimits } from './types/guarded-client-limits.type';
 
 /**
- * Настройки got, при которых защита не обходится: агенты `http`/`https` (got
- * выбирает по протоколу цели, редиректы тоже), `http2: false` (http2 got
- * ведёт через свою обёртку мимо агентов), потолки редиректов и времени.
- * Потолка тела у got нет — для недоверенного ответа читайте тело потоком со
- * своим счётчиком или берите `createSafeFetch`.
+ * got settings under which the guard is not bypassed: `http`/`https` agents (got
+ * picks by the target protocol, redirects too), `http2: false` (got's http2
+ * goes through its own wrapper around the agents), ceilings for redirects and time.
+ * got has no body ceiling: for an untrusted response read the body as a stream with
+ * your own counter or use `createSafeFetch`.
  *
  * ```ts
  * const client = got.extend(guardedGotOptions());
  * ```
  *
- * Зависимости от got нет: это объект настроек. Проверено контрактом (форма,
- * защищённые агенты), на настоящем got — нет.
+ * No dependency on got: this is a settings object. Verified by a contract (shape,
+ * guarded agents), not on real got.
  */
 export function guardedGotOptions(
   options: GuardedAgentOptions<AgentOptions> & Omit<GuardedClientLimits, 'maxResponseBytes'> = {},

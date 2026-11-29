@@ -3,12 +3,12 @@ import { systemLookupLimit } from './system-lookup-limit';
 import type { NetGuardStats } from './types/net-guard-stats.type';
 
 /**
- * Счётчики на процесс — для метрик и разбора: попытки SSRF по шагам отказа и
- * занятость системного резолвера. Общие для всех копий пакета в процессе.
+ * Per-process counters for metrics and analysis: SSRF attempts by rejection step and
+ * system resolver occupancy. Shared by all copies of the package in the process.
  *
  * ```ts
  * const { blocked, systemLookups } = netGuardStats();
- * gauge.set(systemLookups.inFlight); // поиски, от которых вызывающий, возможно, уже ушёл
+ * gauge.set(systemLookups.inFlight); // lookups the caller may have already abandoned
  * ```
  */
 export function netGuardStats(): NetGuardStats {

@@ -1,11 +1,11 @@
 'use strict';
 /**
- * Замер цены проверок. Запуск: `pnpm build && node bench/capacity.cjs`.
- * Сеть не нужна: резолвер подставной, меряется сама проверка.
+ * Measures the cost of the checks. Run: `pnpm build && node bench/capacity.cjs`.
+ * No network needed: the resolver is a stub, only the check itself is measured.
  *
- * Главный вопрос — во что обходится вызов С НАСТРОЙКАМИ: функции без
- * созданного заранее объекта (`isBlockedIp`, `nonPublicHostReason`,
- * `nonPublicResolvedReason`) разбирают политику на каждом вызове.
+ * The main question is what a call WITH SETTINGS costs: the functions without
+ * a pre-built object (`isBlockedIp`, `nonPublicHostReason`,
+ * `nonPublicResolvedReason`) parse the policy on every call.
  */
 const { performance } = require('node:perf_hooks');
 const {
@@ -32,7 +32,7 @@ function opsPerSecond(label, iterations, body) {
   }
   const seconds = (performance.now() - started) / 1000;
   const rate = Math.round(iterations / seconds);
-  console.log(`${label}: ${rate.toLocaleString('ru-RU')} оп/с, ${((seconds / iterations) * 1e6).toFixed(2)} мкс/оп`);
+  console.log(`${label}: ${rate.toLocaleString('en-US')} ops/s, ${((seconds / iterations) * 1e6).toFixed(2)} µs/op`);
   return rate;
 }
 
@@ -46,41 +46,41 @@ async function asyncOpsPerSecond(label, iterations, body) {
   }
   const seconds = (performance.now() - started) / 1000;
   console.log(
-    `${label}: ${Math.round(iterations / seconds).toLocaleString('ru-RU')} оп/с, ${((seconds / iterations) * 1e6).toFixed(2)} мкс/оп`,
+    `${label}: ${Math.round(iterations / seconds).toLocaleString('en-US')} ops/s, ${((seconds / iterations) * 1e6).toFixed(2)} µs/op`,
   );
 }
 
 async function main() {
-  console.log('## адрес');
-  opsPerSecond('isBlockedIp, встроенная политика', 2_000_000, (i) => isBlockedIp(ADDRESSES[i % 5]));
-  opsPerSecond('isBlockedIp, с доп. подсетями и зонами', 300_000, (i) => isBlockedIp(ADDRESSES[i % 5], EXTRA));
+  console.log('## address');
+  opsPerSecond('isBlockedIp, built-in policy', 2_000_000, (i) => isBlockedIp(ADDRESSES[i % 5]));
+  opsPerSecond('isBlockedIp, with extra subnets and zones', 300_000, (i) => isBlockedIp(ADDRESSES[i % 5], EXTRA));
 
-  console.log('## имя');
-  opsPerSecond('nonPublicHostReason, встроенная', 1_000_000, (i) => nonPublicHostReason(HOSTS[i % 5]));
-  opsPerSecond('nonPublicHostReason, с доп. подсетями и зонами', 300_000, (i) =>
+  console.log('## name');
+  opsPerSecond('nonPublicHostReason, built-in', 1_000_000, (i) => nonPublicHostReason(HOSTS[i % 5]));
+  opsPerSecond('nonPublicHostReason, with extra subnets and zones', 300_000, (i) =>
     nonPublicHostReason(HOSTS[i % 5], EXTRA),
   );
 
-  console.log('## имя + DNS (подставной резолвер, 3 адреса)');
+  console.log('## name + DNS (stub resolver, 3 addresses)');
   const lookup = async () => [{ address: '93.184.216.34' }, { address: '2606:2800:220:1::1' }, { address: '1.1.1.1' }];
-  await asyncOpsPerSecond('nonPublicResolvedReason, встроенная', 200_000, () =>
+  await asyncOpsPerSecond('nonPublicResolvedReason, built-in', 200_000, () =>
     nonPublicResolvedReason('example.com', lookup),
   );
-  await asyncOpsPerSecond('nonPublicResolvedReason, с доп. настройками', 200_000, () =>
+  await asyncOpsPerSecond('nonPublicResolvedReason, with extra settings', 200_000, () =>
     nonPublicResolvedReason('example.com', lookup, EXTRA),
   );
 
-  console.log('## lookup агента (на каждое НОВОЕ соединение; политика разобрана один раз)');
+  console.log('## agent lookup (on every NEW connection; policy parsed once)');
   const resolve = (_host, _options, callback) =>
     setImmediate(() => callback(null, [{ address: '93.184.216.34', family: 4 }]));
   const guarded = createGuardedLookup({ ...EXTRA, resolve });
   await asyncOpsPerSecond(
-    'createGuardedLookup, с доп. настройками',
+    'createGuardedLookup, with extra settings',
     200_000,
     () => new Promise((done, fail) => guarded('example.com', { all: true }, (error) => (error ? fail(error) : done()))),
   );
   await asyncOpsPerSecond(
-    'тот же резолвер без проверки (база)',
+    'the same resolver without the check (baseline)',
     200_000,
     () => new Promise((done) => resolve('example.com', { all: true }, () => done())),
   );

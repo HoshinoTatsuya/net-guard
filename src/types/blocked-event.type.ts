@@ -1,13 +1,13 @@
 import type { BlockStage } from './block-stage.type';
 
-/** Событие аудита: защита отказала соединению или запросу (`onBlocked`). */
+/** Audit event: the guard refused a connection or a request (`onBlocked`). */
 export interface BlockedEvent {
-  /** Шаг отказа. */
+  /** Rejection step. */
   readonly stage: BlockStage;
-  /** Цель так, как её просили: имя, литерал адреса или путь unix-сокета. */
+  /** The target as requested: a name, an address literal or a unix socket path. */
   readonly target: string;
-  /** Причина — та же формулировка, что у `nonPublicHostReason` / `BlockedDestinationError.reason`. */
+  /** The reason: the same wording as `nonPublicHostReason` / `BlockedDestinationError.reason`. */
   readonly reason: string;
-  /** Непубличный адрес из ответа DNS, если отказ по адресу. */
+  /** The non-public address from the DNS answer, if the rejection is by address. */
   readonly address: string | undefined;
 }

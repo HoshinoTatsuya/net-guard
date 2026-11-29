@@ -1,19 +1,19 @@
 'use strict';
 /**
- * Замер: держит ли зависший DNS пул потоков libuv, то есть разрешение имён
- * ВСЕГО процесса (БД, Redis, облако), после того как net-guard отдал отказ по
- * таймауту. Гоняется на Linux в контейнере без сети (`scripts/bench-dns-docker.sh`),
- * DNS — неотвечающий сервер на 127.0.0.1:53 (`dns-blackhole.cjs`).
+ * Measures whether a hung DNS lookup holds the libuv thread pool, that is, name resolution
+ * of the WHOLE process (DB, Redis, cloud), after net-guard has already returned a timeout
+ * rejection. Runs on Linux in a container without network (`scripts/bench-dns-docker.sh`),
+ * DNS is a server that never answers on 127.0.0.1:53 (`dns-blackhole.cjs`).
  *
- * На каждую точку — отдельный процесс (свежий пул): N поисков через net-guard
- * к неотвечающему DNS с таймаутом 1 с, затем, когда net-guard уже отдал отказы,
- * — `dns.lookup('localhost')` (getaddrinfo, /etc/hosts) и чтение файла. Ответ
- * `localhost` за миллисекунды — пул свободен; за секунды — пул держат поиски,
- * от которых вызывающий давно ушёл.
+ * Each point is a separate process (fresh pool): N lookups through net-guard
+ * against the silent DNS with a 1 s timeout, then, once net-guard has already returned the rejections,
+ * `dns.lookup('localhost')` (getaddrinfo, /etc/hosts) and a file read. An answer for
+ * `localhost` within milliseconds means the pool is free; within seconds means the pool is held by lookups
+ * the caller abandoned long ago.
  *
- * Запуск точки: `node bench/dns-threadpool.cjs point <dist> <resolver> <n>`.
- * Без аргументов — вся сетка; `--assert` — отказ (код 1), если с текущей
- * сборкой `localhost` ждал дольше потолка хоть в одной точке.
+ * Running one point: `node bench/dns-threadpool.cjs point <dist> <resolver> <n>`.
+ * Without arguments: the whole grid; `--assert`: failure (exit code 1) if with the current
+ * build `localhost` waited longer than the ceiling in at least one point.
  */
 const { execFileSync } = require('node:child_process');
 const dns = require('node:dns');
@@ -21,9 +21,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const GUARD_TIMEOUT_MS = 1_000;
-/** Пауза до проверки здоровья: дольше таймаута net-guard, то есть вызывающий уже получил отказ. */
+/** Pause before the health check: longer than the net-guard timeout, so the caller has already got the rejection. */
 const PROBE_AFTER_MS = 1_200;
-/** Потолок ожидания `localhost` в режиме `--assert`: пул свободен — это миллисекунды. */
+/** Ceiling for the `localhost` wait in `--assert` mode: a free pool means milliseconds. */
 const HEALTHY_CEILING_MS = 500;
 
 function point(dist, resolver, n) {
@@ -80,16 +80,16 @@ function grid(assert) {
         const result = JSON.parse(line);
         process.stdout.write(`${label} ${line}\n`);
         if (label === 'after' && result.healthyLocalhostMs > HEALTHY_CEILING_MS) {
-          failures.push(`${resolver}, висящих ${n}: localhost ${result.healthyLocalhostMs} мс`);
+          failures.push(`${resolver}, hanging ${n}: localhost ${result.healthyLocalhostMs} ms`);
         }
       }
     }
   }
   if (assert && !builds.some(([label]) => label === 'after')) {
-    failures.push('нет сборки dist — нечего проверять');
+    failures.push('no dist build, nothing to check');
   }
   if (assert && failures.length > 0) {
-    process.stderr.write(`DNS процесса задержан зависшими поисками:\n  ${failures.join('\n  ')}\n`);
+    process.stderr.write(`process DNS delayed by hung lookups:\n  ${failures.join('\n  ')}\n`);
     process.exit(1);
   }
 }

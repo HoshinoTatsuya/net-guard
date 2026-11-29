@@ -9,7 +9,7 @@ import { createGuardedLookup } from './guarded-lookup';
 import { netGuardStats } from './net-guard-stats';
 import type { BlockedEvent } from './types/blocked-event.type';
 
-/** Готовые подключения клиентов: форма настроек и то, что агенты/коннектор в них защищённые. */
+/** Ready-made client hookups: the shape of the options and that the agents/connector in them are guarded. */
 const refusedBy = (agent: unknown, host: string) =>
   new Promise<Error | null>((done) => {
     (agent as { createConnection: (o: object, cb: (e: Error | null) => void) => unknown }).createConnection(
@@ -19,7 +19,7 @@ const refusedBy = (agent: unknown, host: string) =>
   });
 
 describe('guardedAxiosConfig', () => {
-  it('пара защищённых агентов, proxy: false, потолки по умолчанию', async () => {
+  it('a pair of guarded agents, proxy: false, default ceilings', async () => {
     const config = guardedAxiosConfig();
     expect({
       proxy: config.proxy,
@@ -40,7 +40,7 @@ describe('guardedAxiosConfig', () => {
     });
   });
 
-  it('политика и потолки вызывающего доходят до агентов', async () => {
+  it('the caller policy and ceilings reach the agents', async () => {
     const config = guardedAxiosConfig({
       extraBlockedSubnets: ['93.184.216.0/24'],
       maxRedirects: 2,
@@ -55,7 +55,7 @@ describe('guardedAxiosConfig', () => {
 });
 
 describe('guardedGotOptions', () => {
-  it('агенты по протоколу, http2: false, потолки', async () => {
+  it('agents per protocol, http2: false, ceilings', async () => {
     const options = guardedGotOptions({ maxRedirects: 3 });
     expect({
       http2: options.http2,
@@ -74,7 +74,7 @@ describe('guardedGotOptions', () => {
 });
 
 describe('createGuardedDispatcher', () => {
-  it('Agent undici с защищённым коннектором; agent.connect — исключение', async () => {
+  it('undici Agent with a guarded connector; agent.connect is an exception', async () => {
     const dispatcher = createGuardedDispatcher({ Agent: UndiciAgent, buildConnector } as never, {
       agent: { keepAliveTimeout: 1_000 },
     }) as UndiciAgent;
@@ -91,7 +91,7 @@ describe('createGuardedDispatcher', () => {
     ).toThrow('agent.connect');
   });
 
-  it('socketPath в connect — исключение: unix-сокет минует проверку хоста', () => {
+  it('socketPath in connect is an exception: a unix socket bypasses the host check', () => {
     expect(() =>
       createGuardedDispatcher({ Agent: UndiciAgent, buildConnector } as never, {
         connect: { socketPath: '/var/run/x.sock' },
@@ -100,8 +100,8 @@ describe('createGuardedDispatcher', () => {
   });
 });
 
-describe('аудит: onBlocked и счётчики', () => {
-  it('каждый отказ — событие и счётчик шага; исключение хука — предупреждение, отказ в силе', async () => {
+describe('audit: onBlocked and counters', () => {
+  it('every rejection is an event and a step counter; a hook exception is a warning, the rejection stands', async () => {
     const before = netGuardStats().blocked;
     const events: BlockedEvent[] = [];
     const emitWarning = jest.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
@@ -111,7 +111,7 @@ describe('аудит: onBlocked и счётчики', () => {
     });
     const throwing = createGuardedLookup({
       onBlocked: () => {
-        throw new Error('хук сломан');
+        throw new Error('hook is broken');
       },
     });
     const errors = await Promise.all(
@@ -133,7 +133,7 @@ describe('аудит: onBlocked и счётчики', () => {
     expect({
       errors: errors.map((error) => error?.code),
       events: events.map(({ stage, target, address }) => `${stage}:${target}:${address}`),
-      warnings: warnings.filter((message) => message.includes('хук сломан')).length,
+      warnings: warnings.filter((message) => message.includes('hook is broken')).length,
       address: (after.address ?? 0) - (before.address ?? 0),
       host: (after.host ?? 0) - (before.host ?? 0),
     }).toEqual({

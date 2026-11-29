@@ -9,10 +9,10 @@ import type { UrlVerdict } from './types/url-verdict.type';
 import { valueText } from './value-text';
 
 /**
- * Проверка URL целиком, настройки разобраны один раз: схема, порт (явный или
- * порт схемы), хост — той же классификацией, что `nonPublicHostReason`
- * (WHATWG URL уже привёл хост к виду, в котором к нему соединятся). DNS здесь
- * не спрашивается — имя проверяет защищённое соединение.
+ * Checks the whole URL, the settings parsed once: scheme, port (explicit or
+ * the scheme port), host by the same classification as `nonPublicHostReason`
+ * (WHATWG URL has already brought the host into the form it will be connected by). DNS is
+ * not asked here: the guarded connection checks the name.
  */
 export function compileUrlCheck(options: UrlCheckOptions = {}): (url: string | URL) => UrlVerdict | null {
   const policy = compilePolicy(options);
@@ -25,14 +25,14 @@ export function compileUrlCheck(options: UrlCheckOptions = {}): (url: string | U
     } catch {
       return {
         stage: BLOCK_STAGE.host,
-        reason: `URL «${valueText(input)}» не разбирается`,
+        reason: `URL "${valueText(input)}" does not parse`,
         target: valueText(input),
       };
     }
     if (!schemes.has(url.protocol)) {
       return {
         stage: BLOCK_STAGE.scheme,
-        reason: `схема ${url.protocol} вне разрешённых (${[...schemes].join(', ')}) — настройка allowedSchemes`,
+        reason: `scheme ${url.protocol} is outside the allowed ones (${[...schemes].join(', ')}): the allowedSchemes setting`,
         target: url.hostname,
       };
     }
@@ -41,7 +41,7 @@ export function compileUrlCheck(options: UrlCheckOptions = {}): (url: string | U
       return { stage: BLOCK_STAGE.host, reason: host.reason, target: url.hostname };
     }
     if (ports !== null) {
-      // Порт схемы по умолчанию WHATWG URL в `port` не отдаёт: `https://h/` — ''.
+      // WHATWG URL does not put the default scheme port into `port`: `https://h/` gives ''.
       const port =
         url.port === ''
           ? url.protocol === 'https:'
@@ -53,7 +53,7 @@ export function compileUrlCheck(options: UrlCheckOptions = {}): (url: string | U
       if (!ports.has(port)) {
         return {
           stage: BLOCK_STAGE.port,
-          reason: `порт ${url.port || '(схемы)'} вне разрешённых (${[...ports].join(', ')}) — настройка allowedPorts`,
+          reason: `port ${url.port || '(of the scheme)'} is outside the allowed ones (${[...ports].join(', ')}): the allowedPorts setting`,
           target: url.hostname,
         };
       }

@@ -1,6 +1,6 @@
 import type { ResolveAllAddresses } from './types/resolve-all-addresses.type';
 
-/** Встроенный резолвер: таймаут ОТМЕНЯЕТ запрос (c-ares), колбэк учитывается один раз. */
+/** The built-in resolver: the timeout CANCELS the query (c-ares), the callback counts once. */
 export function resolveWithin(
   resolve: ResolveAllAddresses,
   hostname: string,
@@ -12,7 +12,7 @@ export function resolveWithin(
     const timer = setTimeout(() => {
       settled = true;
       cancel?.();
-      reject(new Error(`резолвер не ответил за ${timeoutMs} мс`));
+      reject(new Error(`resolver did not answer within ${timeoutMs} ms`));
     }, timeoutMs);
     try {
       cancel =

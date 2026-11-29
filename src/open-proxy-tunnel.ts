@@ -5,21 +5,21 @@ import { PROXY_TUNNEL } from './constants/proxy-tunnel.constant';
 import { netGuardError } from './net-guard-error';
 
 /**
- * Туннель `CONNECT адрес:порт` через HTTP-прокси. Цель — ЛИТЕРАЛ адреса, уже
- * проверенный защитой: прокси не разрешает имя сам, и DNS-ребиндинг между
- * проверкой и соединением прокси закрыт. Учётные данные — из `user:pass@` в
- * адресе прокси (`Proxy-Authorization: Basic`). Ответ не 2xx, мусор вместо
- * HTTP, обрыв или таймаут — `ERR_NET_GUARD_PROXY_TUNNEL_FAILED`. Колбэк — один раз;
- * третий аргумент колбэка — `true`, если прокси ОТВЕТИЛ отказом (не 2xx): до
- * прокси достучались, не сложилось с этой целью — другой адрес той же цели
- * имеет смысл попробовать.
+ * A `CONNECT address:port` tunnel through an HTTP proxy. The target is an address LITERAL already
+ * checked by the guard: the proxy does not resolve the name itself, and DNS rebinding between
+ * the check and the connection is closed for the proxy. Credentials come from `user:pass@` in
+ * the proxy address (`Proxy-Authorization: Basic`). A non-2xx answer, garbage instead of
+ * HTTP, a reset or a timeout give `ERR_NET_GUARD_PROXY_TUNNEL_FAILED`. The callback fires once;
+ * the third callback argument is `true` if the proxy ANSWERED with a refusal (non-2xx): the
+ * proxy was reached, it did not work out with this target, so another address of the same target
+ * is worth trying.
  *
- * Ответ прокси читается в режиме paused (`'readable'` + `read()`), а байты за
- * концом заголовка возвращаются в буфер сокета ПОСЛЕ снятия своих слушателей.
- * С `'data'` возврат (`unshift`) внутри обработчика тут же выдавал те же байты
- * тому же обработчику — бесконечный цикл, вешавший процесс, если прокси (или
- * цель, говорящая первой) прислал хоть байт сверх заголовка. Режим paused
- * заодно не теряет эти байты, если вызывающий подпишется не сразу.
+ * The proxy response is read in paused mode (`'readable'` + `read()`), and the bytes past
+ * the end of the header are returned to the socket buffer AFTER our own listeners are removed.
+ * With `'data'` the return (`unshift`) inside the handler immediately delivered the same bytes
+ * to the same handler: an endless loop that hung the process if the proxy (or
+ * a target that speaks first) sent even one byte beyond the header. Paused mode
+ * also does not lose those bytes if the caller subscribes later.
  */
 export function openProxyTunnel(
   proxy: URL,
@@ -45,7 +45,7 @@ export function openProxyTunnel(
     socket.removeListener('error', onError);
     socket.removeListener('close', onClose);
     if (error === null) {
-      // Свои слушатели уже сняты: возвращённые байты достанутся вызывающему, а не нам.
+      // Our own listeners are already removed: the returned bytes go to the caller, not to us.
       if (rest !== undefined && rest.length > 0) {
         socket.unshift(rest);
       }
@@ -58,10 +58,10 @@ export function openProxyTunnel(
   const failed = (message: string, cause?: unknown): Error =>
     netGuardError(
       NET_GUARD_ERROR_CODE.proxyTunnelFailed,
-      `прокси ${proxy.host}: ${message} (CONNECT ${authority})`,
+      `proxy ${proxy.host}: ${message} (CONNECT ${authority})`,
       cause,
     );
-  const timer = setTimeout(() => finish(failed(`туннель не открылся за ${timeoutMs} мс`)), timeoutMs);
+  const timer = setTimeout(() => finish(failed(`tunnel did not open within ${timeoutMs} ms`)), timeoutMs);
   const onReadable = (): void => {
     for (;;) {
       const chunk = socket.read() as Buffer | null;
@@ -72,14 +72,14 @@ export function openProxyTunnel(
       const end = head.indexOf('\r\n\r\n');
       if (end < 0) {
         if (head.length > PROXY_TUNNEL.maxResponseHeadBytes) {
-          finish(failed('ответ без конца заголовка — это не HTTP-прокси'));
+          finish(failed('response without an end of header: not an HTTP proxy'));
         }
         continue;
       }
       const status = /^HTTP\/1\.[01] (\d{3})/.exec(head.subarray(0, end).toString('latin1'))?.[1];
       if (status === undefined || !status.startsWith('2')) {
         finish(
-          failed(status === undefined ? 'ответ не по протоколу HTTP' : `туннель отказан, ответ ${status}`),
+          failed(status === undefined ? 'response is not HTTP' : `tunnel refused, response ${status}`),
           undefined,
           status !== undefined,
         );
@@ -89,8 +89,8 @@ export function openProxyTunnel(
       return;
     }
   };
-  const onError = (error: Error): void => finish(failed('ошибка соединения', error));
-  const onClose = (): void => finish(failed('соединение закрыто до ответа'));
+  const onError = (error: Error): void => finish(failed('connection error', error));
+  const onClose = (): void => finish(failed('connection closed before the response'));
   socket.on('readable', onReadable);
   socket.on('error', onError);
   socket.on('close', onClose);

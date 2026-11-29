@@ -12,26 +12,26 @@ import type { BlockedEvent } from './types/blocked-event.type';
 import type { FetchLike } from './types/fetch-like.type';
 
 /**
- * Безопасный fetch против настоящего undici и настоящего сервера на loopback.
- * Тестовый dispatcher соединяет ЛЮБОЕ имя с сервером (как если бы
- * `public.example` резолвился в него) — так проверяется логика редиректов и
- * потолков; защищённый dispatcher проверяется отдельно, в конце.
+ * The safe fetch against real undici and a real server on loopback.
+ * The test dispatcher connects ANY name to the server (as if
+ * `public.example` resolved to it): this is how the redirect and ceiling logic
+ * is checked; the guarded dispatcher is checked separately, at the end.
  */
-// Без приведения: `fetch` undici принимается как есть (README).
+// No cast: undici `fetch` is accepted as is (README).
 const fetchImpl: FetchLike = undiciFetch;
 
-describe('nonPublicUrlReason: схема, порт, хост', () => {
+describe('nonPublicUrlReason: scheme, port, host', () => {
   it.each([
     ['https://example.com/', null],
     ['http://example.com:80/', null],
-    ['http://example.com:6379/', 'порт 6379'],
-    ['https://example.com:8443/', 'порт 8443'],
-    ['file:///etc/passwd', 'схема file:'],
-    ['gopher://example.com/', 'схема gopher:'],
-    ['http://169.254.169.254/latest/', 'не публичный'],
-    ['http://[::ffff:127.0.0.1]/', 'не публичный'],
-    ['http://metadata.google.internal/', 'зоне .internal'],
-    ['не url', 'не разбирается'],
+    ['http://example.com:6379/', 'port 6379'],
+    ['https://example.com:8443/', 'port 8443'],
+    ['file:///etc/passwd', 'scheme file:'],
+    ['gopher://example.com/', 'scheme gopher:'],
+    ['http://169.254.169.254/latest/', 'is not public'],
+    ['http://[::ffff:127.0.0.1]/', 'is not public'],
+    ['http://metadata.google.internal/', 'zone .internal'],
+    ['not a url', 'does not parse'],
   ])('%s → %p', (url, expected) => {
     const reason = nonPublicUrlReason(url);
     expect(reason === null ? null : expected !== null && reason.includes(expected) ? expected : reason).toBe(
@@ -39,10 +39,12 @@ describe('nonPublicUrlReason: схема, порт, хост', () => {
     );
   });
 
-  it('свои порты и схемы; any — без проверки порта; пустые списки — исключение', () => {
+  it('custom ports and schemes; any skips the port check; empty lists are an exception', () => {
     expect(nonPublicUrlReason('https://example.com:8443/', { allowedPorts: [443, 8443] })).toBeNull();
     expect(nonPublicUrlReason('http://example.com:6379/', { allowedPorts: 'any' })).toBeNull();
-    expect(nonPublicUrlReason('http://example.com/', { allowedSchemes: ['https'] })).toContain('схема http:');
+    expect(nonPublicUrlReason('http://example.com/', { allowedSchemes: ['https'] })).toContain(
+      'scheme http:',
+    );
     expect(() => nonPublicUrlReason('https://example.com/', { allowedPorts: [] })).toThrow('allowedPorts');
     expect(() => nonPublicUrlReason('https://example.com/', { allowedSchemes: [] })).toThrow(
       'allowedSchemes',
@@ -74,14 +76,14 @@ describe('createSafeFetch', () => {
       const route = routes[(req.url ?? '').split('?')[0] ?? ''];
       if (route === undefined) {
         res.statusCode = 404;
-        res.end('нет');
+        res.end('none');
         return;
       }
       route(req, res);
     });
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     port = (server.address() as AddressInfo).port;
-    // Любое имя → сервер на loopback: так «публичные» имена доходят до фикстуры.
+    // Any name → the server on loopback: this is how "public" names reach the fixture.
     dispatcher = new UndiciAgent({
       connect: {
         lookup: (
@@ -97,7 +99,7 @@ describe('createSafeFetch', () => {
   });
 
   afterAll(async () => {
-    // destroy, а не close: close ждёт ответов, которые сервер-молчун не даст никогда.
+    // destroy, not close: close waits for answers that the silent server will never give.
     await dispatcher.destroy();
     server.closeAllConnections();
     await new Promise<void>((done) => server.close(() => done()));
@@ -117,34 +119,34 @@ describe('createSafeFetch', () => {
       res.end();
     };
 
-  it('простой ответ: тело, url, redirected=false', async () => {
-    routes['/ok'] = (_req, res) => res.end('привет');
+  it('a plain response: body, url, redirected=false', async () => {
+    routes['/ok'] = (_req, res) => res.end('hello');
     const response = await safe()(`${base()}/ok`);
     expect({ text: await response.text(), url: response.url, redirected: response.redirected }).toEqual({
-      text: 'привет',
+      text: 'hello',
       url: `${base()}/ok`,
       redirected: false,
     });
   });
 
-  it('цепочка редиректов проходится, итоговый url и redirected переносятся', async () => {
+  it('a redirect chain is followed, the final url and redirected are carried over', async () => {
     routes['/r1'] = redirect(302, () => `${base()}/r2`);
     routes['/r2'] = redirect(301, () => '/ok');
-    routes['/ok'] = (_req, res) => res.end('финиш');
+    routes['/ok'] = (_req, res) => res.end('finish');
     const response = await safe()(`${base()}/r1`);
     expect({
       text: await response.text(),
       url: response.url,
       redirected: response.redirected,
       paths: requests.map(({ url }) => url),
-    }).toEqual({ text: 'финиш', url: `${base()}/ok`, redirected: true, paths: ['/r1', '/r2', '/ok'] });
+    }).toEqual({ text: 'finish', url: `${base()}/ok`, redirected: true, paths: ['/r1', '/r2', '/ok'] });
   });
 
   it.each([
     ['http://169.254.169.254/latest/meta-data/', 'host'],
     ['http://[::ffff:a9fe:a9fe]/', 'host'],
     ['file:///etc/passwd', 'scheme'],
-  ])('редирект на %s — отказ ДО запроса, событие аудита', async (target, stage) => {
+  ])('a redirect to %s is rejected BEFORE the request, with an audit event', async (target, stage) => {
     routes['/r'] = redirect(302, () => target);
     const events: BlockedEvent[] = [];
     const failure = await safe({ onBlocked: (event) => events.push(event) })(`${base()}/r`).catch(
@@ -157,14 +159,14 @@ describe('createSafeFetch', () => {
     }).toEqual({ error: stage, requests: ['/r'], events: [stage] });
   });
 
-  it('редирект на внутренний порт публичного хоста — отказ по порту (allowedPorts)', async () => {
+  it('a redirect to an internal port of a public host is rejected by port (allowedPorts)', async () => {
     routes['/r'] = redirect(302, () => 'http://public.example:6379/');
     const failure = await safe({ allowedPorts: [port] })(`${base()}/r`).catch((e: unknown) => e);
     expect((failure as BlockedDestinationError).stage).toBe('port');
     expect(requests.map(({ url }) => url)).toEqual(['/r']);
   });
 
-  it('бесконечные редиректы — отказ после maxRedirects, запросов ровно maxRedirects + 1', async () => {
+  it('endless redirects are rejected after maxRedirects, exactly maxRedirects + 1 requests', async () => {
     routes['/loop'] = redirect(302, () => `${base()}/loop?n=${requests.length}`);
     const failure = await safe({ maxRedirects: 3 })(`${base()}/loop`).catch((e: unknown) => e);
     expect({ code: (failure as { code?: string }).code, requests: requests.length }).toEqual({
@@ -173,13 +175,13 @@ describe('createSafeFetch', () => {
     });
   });
 
-  it('maxRedirects: 0 — первый же редирект отказ', async () => {
+  it('maxRedirects: 0 makes the very first redirect a rejection', async () => {
     routes['/r'] = redirect(302, () => '/ok');
     const failure = await safe({ maxRedirects: 0 })(`${base()}/r`).catch((e: unknown) => e);
     expect((failure as { code?: string }).code).toBe(NET_GUARD_ERROR_CODE.tooManyRedirects);
   });
 
-  it('тело больше потолка с content-length — отказ сразу; без него (chunked) — при чтении', async () => {
+  it('a body above the ceiling with content-length is rejected right away; without it (chunked), while reading', async () => {
     const big = Buffer.alloc(64 * 1024, 1);
     routes['/declared'] = (_req, res) => {
       res.setHeader('content-length', big.length);
@@ -199,7 +201,7 @@ describe('createSafeFetch', () => {
     ]);
   });
 
-  it('тело ровно в потолок — проходит (граница)', async () => {
+  it('a body exactly at the ceiling passes (boundary)', async () => {
     routes['/exact'] = (_req, res) => {
       res.write(Buffer.alloc(30_000, 2));
       res.end(Buffer.alloc(20_000, 2));
@@ -208,10 +210,10 @@ describe('createSafeFetch', () => {
     expect((await response.arrayBuffer()).byteLength).toBe(50_000);
   });
 
-  it('сервер молчит — отказ ERR_NET_GUARD_FETCH_TIMEOUT; тело тянется — тоже', async () => {
+  it('a silent server gives ERR_NET_GUARD_FETCH_TIMEOUT; so does a dragging body', async () => {
     routes['/silent'] = () => undefined;
     routes['/slow-body'] = (_req, res) => {
-      res.write('начало');
+      res.write('start');
     };
     const fetchQuick = safe({ timeoutMs: 100 });
     const silent = await fetchQuick(`${base()}/silent`).catch((e: unknown) => e);
@@ -223,7 +225,7 @@ describe('createSafeFetch', () => {
     ]);
   });
 
-  it('учётные данные не уходят на другой origin после редиректа; на тот же — уходят', async () => {
+  it('credentials do not go to another origin after a redirect; they do go to the same one', async () => {
     routes['/same'] = redirect(302, () => `${base()}/landing`);
     routes['/cross'] = redirect(302, () => `${base('other.example')}/landing`);
     routes['/landing'] = (_req, res) => res.end('ok');
@@ -238,27 +240,27 @@ describe('createSafeFetch', () => {
     ]);
   });
 
-  it('303 на POST — следующий запрос GET без тела', async () => {
+  it('303 on POST: the next request is a GET without a body', async () => {
     routes['/form'] = redirect(303, () => '/done');
     routes['/done'] = (_req, res) => res.end('ok');
     await (await safe()(`${base()}/form`, { method: 'POST', body: 'a=1' })).text();
     expect(requests.map(({ method, url }) => `${method} ${url}`)).toEqual(['POST /form', 'GET /done']);
   });
 
-  it("redirect: 'manual' — редирект отдаётся как есть", async () => {
+  it("redirect: 'manual' returns the redirect as is", async () => {
     routes['/r'] = redirect(302, () => 'http://169.254.169.254/');
     const response = await safe()(`${base()}/r`, { redirect: 'manual' });
     expect({ status: response.status, requests: requests.length }).toEqual({ status: 302, requests: 1 });
   });
 
-  it('без dispatcher и с опечаткой в потолках — исключение при создании', () => {
-    expect(() => createSafeFetch({ dispatcher: undefined })).toThrow('защищённый dispatcher');
+  it('without a dispatcher or with a typo in the ceilings it is an exception at creation', () => {
+    expect(() => createSafeFetch({ dispatcher: undefined })).toThrow('guarded dispatcher');
     expect(() => createSafeFetch({ dispatcher, maxRedirects: -1 })).toThrow('maxRedirects');
     expect(() => createSafeFetch({ dispatcher, maxResponseBytes: 0 })).toThrow('maxResponseBytes');
     expect(() => createSafeFetch({ dispatcher, timeoutMs: 1.5 })).toThrow('timeoutMs');
   });
 
-  it('с защищённым dispatcher: имя, разрешающееся в loopback, — отказ в коннекторе, сервер запроса не получил', async () => {
+  it('with the guarded dispatcher: a name resolving to loopback is rejected in the connector, the server got no request', async () => {
     const guarded = createGuardedDispatcher({ Agent: UndiciAgent, buildConnector } as never, {
       allowedPorts: 'any',
       resolve: (_host, _options, callback) => callback(null, [{ address: '127.0.0.1', family: 4 }]),

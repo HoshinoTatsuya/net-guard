@@ -1,9 +1,9 @@
-/** Потолки клиента с редиректами (axios, got). */
+/** Ceilings of a client with redirects (axios, got). */
 export interface GuardedClientLimits {
-  /** Редиректов не больше (по умолчанию `NET_GUARD_DEFAULTS.maxRedirects`). */
+  /** No more redirects than this (default `NET_GUARD_DEFAULTS.maxRedirects`). */
   readonly maxRedirects?: number;
-  /** Потолок тела ответа, байт (по умолчанию `NET_GUARD_DEFAULTS.maxResponseBytes`). */
+  /** Response body ceiling, bytes (default `NET_GUARD_DEFAULTS.maxResponseBytes`). */
   readonly maxResponseBytes?: number;
-  /** Потолок запроса, мс (по умолчанию `NET_GUARD_DEFAULTS.fetchTimeoutMs`). */
+  /** Request ceiling, ms (default `NET_GUARD_DEFAULTS.fetchTimeoutMs`). */
   readonly timeoutMs?: number;
 }

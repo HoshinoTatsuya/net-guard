@@ -8,8 +8,8 @@ import type { LookupCallback, ResolveAllAddresses } from './guarded-lookup';
 import { createGuardedLookup, guardedLookup } from './guarded-lookup';
 
 /**
- * Резолвер-фикстура: имя → адреса, без сети. Записывает, с какими настройками
- * его звали, — проверка проброса `family`/`hints`.
+ * A fixture resolver: name -> addresses, without network. Records the settings it
+ * was called with, to check the forwarding of `family`/`hints`.
  */
 const fakeResolver = (table: Record<string, LookupAddress[]>) => {
   const calls: Array<{ hostname: string; options: LookupAllOptions }> = [];
@@ -41,7 +41,7 @@ const TABLE: Record<string, LookupAddress[]> = {
   'empty.example': [],
 };
 
-/** Ответ колбэка lookup целиком: ошибка, адрес(а), семейство. */
+/** The whole lookup callback answer: error, address(es), family. */
 const call = (
   lookup: (hostname: string, options: object | number, callback: LookupCallback) => void,
   hostname: string,
@@ -51,8 +51,8 @@ const call = (
     lookup(hostname, options, (error, address, family) => done({ error, address, family }));
   });
 
-describe('guardedLookup: форма dns.lookup', () => {
-  it('all: true — все адреса массивом, если все публичные', async () => {
+describe('guardedLookup: the dns.lookup shape', () => {
+  it('all: true gives all addresses as an array if all are public', async () => {
     const { resolve } = fakeResolver(TABLE);
     const lookup = createGuardedLookup({ resolve });
 
@@ -63,7 +63,7 @@ describe('guardedLookup: форма dns.lookup', () => {
     });
   });
 
-  it('без all — первый адрес и его семейство, как у dns.lookup', async () => {
+  it('without all: the first address and its family, as in dns.lookup', async () => {
     const { resolve } = fakeResolver(TABLE);
     const lookup = createGuardedLookup({ resolve });
 
@@ -74,7 +74,7 @@ describe('guardedLookup: форма dns.lookup', () => {
     });
   });
 
-  it('family (числом и в объекте) и hints уходят в резолвер, all — всегда true', async () => {
+  it('family (as a number and in an object) and hints go to the resolver, all is always true', async () => {
     const { resolve, calls } = fakeResolver(TABLE);
     const lookup = createGuardedLookup({ resolve });
 
@@ -87,7 +87,7 @@ describe('guardedLookup: форма dns.lookup', () => {
     ]);
   });
 
-  it('форма (hostname, callback) без настроек', async () => {
+  it('the (hostname, callback) form without settings', async () => {
     const { resolve } = fakeResolver(TABLE);
     const lookup = createGuardedLookup({ resolve });
 
@@ -98,7 +98,7 @@ describe('guardedLookup: форма dns.lookup', () => {
     expect(result).toEqual([null, '93.184.216.34', 4]);
   });
 
-  it('хотя бы ОДИН непубличный адрес — отказ всего ответа (а не «первый публичный»)', async () => {
+  it('at least ONE non-public address rejects the whole answer (not "the first one is public")', async () => {
     const { resolve } = fakeResolver(TABLE);
     const lookup = createGuardedLookup({ resolve });
 
@@ -112,7 +112,7 @@ describe('guardedLookup: форма dns.lookup', () => {
     }
   });
 
-  it('встроенный IPv4 в ответе DNS — решение по нему', async () => {
+  it('an embedded IPv4 in the DNS answer: the decision is made by it', async () => {
     const { resolve } = fakeResolver(TABLE);
 
     const { error } = await call(createGuardedLookup({ resolve }), 'mapped.example', { all: true });
@@ -120,7 +120,7 @@ describe('guardedLookup: форма dns.lookup', () => {
     expect(error?.code).toBe(NET_GUARD_ERROR_CODE.blockedDestination);
   });
 
-  it('пустой ответ резолвера — отказ; ошибка резолвера — отдаётся как есть', async () => {
+  it('an empty resolver answer is a rejection; a resolver error is passed as is', async () => {
     const { resolve } = fakeResolver(TABLE);
     const lookup = createGuardedLookup({ resolve });
 
@@ -130,7 +130,7 @@ describe('guardedLookup: форма dns.lookup', () => {
     expect((await call(lookup, 'missing.example', {})).error?.code).toBe('ENOTFOUND');
   });
 
-  it('форма имени проверяется ДО DNS и асинхронно: резолвер не вызывается', async () => {
+  it('the name form is checked BEFORE DNS and asynchronously: the resolver is not called', async () => {
     const { resolve, calls } = fakeResolver(TABLE);
     const lookup = createGuardedLookup({ resolve });
     let answered = false;
@@ -151,7 +151,7 @@ describe('guardedLookup: форма dns.lookup', () => {
     });
   });
 
-  it('`[адрес]:порт` в lookup — отказ по форме, резолвер не вызывается (прежде порт снимался)', async () => {
+  it('`[address]:port` in lookup is rejected by form, the resolver is not called (the port used to be stripped)', async () => {
     const { resolve, calls } = fakeResolver(TABLE);
 
     const { error } = await call(createGuardedLookup({ resolve }), '[2606:4700::1111]:443', {});
@@ -160,10 +160,10 @@ describe('guardedLookup: форма dns.lookup', () => {
       code: NET_GUARD_ERROR_CODE.blockedDestination,
       calls: [],
     });
-    expect((error as BlockedDestinationError).reason).toContain('указан порт 443');
+    expect((error as BlockedDestinationError).reason).toContain('has port 443');
   });
 
-  it('дополнительные подсети применяются к ответу DNS; контроль — без них тот же ответ проходит', async () => {
+  it('extra subnets apply to the DNS answer; control: without them the same answer passes', async () => {
     const { resolve } = fakeResolver(TABLE);
     const strict = createGuardedLookup({ resolve, extraBlockedSubnets: ['93.184.216.0/24'] });
     const plain = createGuardedLookup({ resolve });
@@ -174,11 +174,11 @@ describe('guardedLookup: форма dns.lookup', () => {
     expect((await call(plain, 'public.example', { all: true })).error).toBeNull();
   });
 
-  it('опечатка в настройках — исключение при создании, а не молча открытый диапазон', () => {
-    expect(() => createGuardedLookup({ extraBlockedSubnets: ['10.0.0.0'] })).toThrow('Некорректная подсеть');
+  it('a typo in the settings is an exception at creation, not a silently opened range', () => {
+    expect(() => createGuardedLookup({ extraBlockedSubnets: ['10.0.0.0'] })).toThrow('Invalid subnet');
   });
 
-  it('по умолчанию — dns.lookup: литерал публичного адреса проходит через него, loopback-литерал — отказ (без сети)', async () => {
+  it('by default dns.lookup: a public address literal passes through it, a loopback literal is rejected (no network)', async () => {
     await expect(call(guardedLookup, '8.8.8.8', { all: true })).resolves.toEqual({
       error: null,
       address: [{ address: '8.8.8.8', family: 4 }],
@@ -190,7 +190,7 @@ describe('guardedLookup: форма dns.lookup', () => {
   });
 });
 
-describe('guardedLookup в http.Agent: соединение не устанавливается (настоящий loopback)', () => {
+describe('guardedLookup in http.Agent: the connection is not established (real loopback)', () => {
   let server: Server;
   let port = 0;
   let connections = 0;
@@ -220,8 +220,8 @@ describe('guardedLookup в http.Agent: соединение не устанав�
       }).on('error', (error: NodeJS.ErrnoException) => done(`error ${error.code}`));
     });
 
-  it('контроль: тот же резолвер без защиты доводит запрос до сервера', async () => {
-    // Без этого контроля отказ ниже мог бы означать «фикстура не соединяется вовсе».
+  it('control: the same resolver without the guard brings the request to the server', async () => {
+    // Without this control the rejection below could mean "the fixture does not connect at all".
     const { resolve } = fakeResolver(TABLE);
     const unguarded = (hostname: string, options: LookupOptions, callback: LookupCallback): void => {
       resolve(hostname, { ...options, all: true }, (error, addresses) => {
@@ -240,7 +240,7 @@ describe('guardedLookup в http.Agent: соединение не устанав�
     expect(connections).toBe(1);
   });
 
-  it('имя, разрешающееся в 127.0.0.1, — отказ до соединения', async () => {
+  it('a name resolving to 127.0.0.1 is rejected before connecting', async () => {
     const { resolve } = fakeResolver(TABLE);
 
     await expect(
@@ -249,7 +249,7 @@ describe('guardedLookup в http.Agent: соединение не устанав�
     expect(connections).toBe(0);
   });
 
-  it('системный резолвер: localhost — отказ по форме имени, соединения нет', async () => {
+  it('system resolver: localhost is rejected by name form, no connection', async () => {
     await expect(request('localhost', new Agent({ lookup: guardedLookup }))).resolves.toBe(
       `error ${NET_GUARD_ERROR_CODE.blockedDestination}`,
     );

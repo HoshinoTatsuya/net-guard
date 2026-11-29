@@ -2,14 +2,14 @@ import { ADDRCONFIG, type LookupAllOptions } from 'node:dns';
 import { networkInterfaces } from 'node:os';
 
 /**
- * Семейства адресов, которые просили в настройках `dns.lookup`: 4, 6 или оба.
+ * Address families requested in the `dns.lookup` settings: 4, 6 or both.
  *
- * Флаг `dns.ADDRCONFIG` в `hints` (его ставит `net` при соединении без явного
- * семейства) — как у getaddrinfo: семейство спрашивается, только если у машины
- * есть адрес этого семейства на НЕ-loopback интерфейсе. Без этого машина без
- * IPv6 всё равно ждала ответ AAAA, и upstream, теряющий такие вопросы,
- * превращал каждый поиск в таймаут. Нет ни одного такого адреса (контейнер без
- * сети) — оба семейства: флаг сужает выборку, но не делает поиск невозможным.
+ * The `dns.ADDRCONFIG` flag in `hints` (`net` sets it when connecting without an explicit
+ * family) works as in getaddrinfo: a family is asked only if the machine
+ * has an address of that family on a NON-loopback interface. Without this a machine without
+ * IPv6 still waited for an AAAA answer, and an upstream that loses such questions
+ * turned every lookup into a timeout. If there is no such address at all (a container without
+ * network), both families: the flag narrows the selection but does not make the lookup impossible.
  */
 export function lookupFamilies(options: LookupAllOptions): readonly (4 | 6)[] {
   const family = options.family;

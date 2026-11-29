@@ -1,11 +1,11 @@
 import type { LookupAddress } from 'node:dns';
 
 /**
- * Свести ответы A и AAAA. Адреса — сначала IPv4, затем IPv6 (`ipv6first` —
- * наоборот). Ответ одного семейства при отказе другого — ответ: соединение
- * пойдёт только по полученным адресам, и все они проверены. Нет ни одного
- * адреса — первый отказ, отличный от «имени/записей нет» (`ETIMEOUT`,
- * `ESERVFAIL`…), иначе `ENOTFOUND`, как у `dns.lookup` (ответы — в `cause`).
+ * Merges the A and AAAA answers. Addresses: IPv4 first, then IPv6 (`ipv6first`
+ * the other way round). An answer of one family when the other failed is an answer: the connection
+ * goes only to the received addresses, and all of them are checked. With no
+ * address at all: the first failure other than "no name/no records" (`ETIMEOUT`,
+ * `ESERVFAIL`…), otherwise `ENOTFOUND`, as in `dns.lookup` (the answers are in `cause`).
  */
 export function mergeDnsAnswers(
   hostname: string,
@@ -18,7 +18,7 @@ export function mergeDnsAnswers(
   if (addresses.length > 0) {
     return { error: null, addresses };
   }
-  // «Имени нет» и «записей этого типа нет» — единственные ответы, значащие «адресов нет».
+  // "No such name" and "no records of this type" are the only answers that mean "no addresses".
   const failure = errors.find((error) => error.code !== 'ENOTFOUND' && error.code !== 'ENODATA');
   const notFound = Object.assign(new Error(`ENOTFOUND ${hostname}`, { cause: errors[0] }), {
     code: 'ENOTFOUND',

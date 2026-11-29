@@ -7,9 +7,9 @@ import type { FetchLike } from './types/fetch-like.type';
 import { valueText } from './value-text';
 
 const STRANGE = [
-  ['без прототипа', (): unknown => Object.create(null)],
+  ['without a prototype', (): unknown => Object.create(null)],
   [
-    'с бросающим toString',
+    'with a throwing toString',
     (): unknown => ({
       toString: () => {
         throw new Error('toString');
@@ -17,7 +17,7 @@ const STRANGE = [
     }),
   ],
   [
-    'с бросающим Symbol.toPrimitive',
+    'with a throwing Symbol.toPrimitive',
     (): unknown => ({
       [Symbol.toPrimitive]: () => {
         throw new Error('toPrimitive');
@@ -26,22 +26,22 @@ const STRANGE = [
   ],
 ] as const;
 
-describe('valueText: текст брошенного значения не бросает', () => {
-  it('значение без прототипа — тег объекта', () => {
+describe('valueText: the text of a thrown value does not throw', () => {
+  it('a value without a prototype gives the object tag', () => {
     expect(valueText(Object.create(null))).toBe('[object Object]');
   });
 
-  it('бросающий toString — message, если это строка', () => {
+  it('a throwing toString gives message if it is a string', () => {
     const value = {
-      message: 'исходная причина',
+      message: 'original reason',
       toString: () => {
         throw new Error('toString');
       },
     };
-    expect(valueText(value)).toBe('исходная причина');
+    expect(valueText(value)).toBe('original reason');
   });
 
-  it('бросающий Symbol.toPrimitive — тег объекта', () => {
+  it('a throwing Symbol.toPrimitive gives the object tag', () => {
     const value = {
       [Symbol.toPrimitive]: () => {
         throw new Error('toPrimitive');
@@ -50,7 +50,7 @@ describe('valueText: текст брошенного значения не бр�
     expect(valueText(value)).toBe('[object Object]');
   });
 
-  it('бросающий геттер message вместе с бросающим toString — запасной текст', () => {
+  it('a throwing message getter together with a throwing toString gives the fallback text', () => {
     const value = Object.create(null, {
       message: {
         get: () => {
@@ -58,20 +58,20 @@ describe('valueText: текст брошенного значения не бр�
         },
       },
     });
-    expect(valueText(value)).toBe('[значение без текста]');
+    expect(valueText(value)).toBe('[value without text]');
   });
 
-  it('обычная ошибка — «Имя: сообщение»', () => {
-    expect(valueText(new TypeError('плохой аргумент'))).toBe('TypeError: плохой аргумент');
+  it('an ordinary error gives "Name: message"', () => {
+    expect(valueText(new TypeError('bad argument'))).toBe('TypeError: bad argument');
   });
 
-  it('строка и undefined — как String()', () => {
-    expect(valueText('текст')).toBe('текст');
+  it('a string and undefined behave like String()', () => {
+    expect(valueText('text')).toBe('text');
     expect(valueText(undefined)).toBe('undefined');
   });
 });
 
-/** Базовый коннектор, который соединяет «успешно»: защита обязана отказать раньше него. */
+/** An underlying connector that connects "successfully": the guard must reject before it. */
 const build = (): UndiciConnector => (_options, callback) => {
   callback(null, {});
   return {};
@@ -87,13 +87,13 @@ const connectWith = (
   });
 
 /**
- * «Странное» значение — брошенное хуком или резолвером, переданное в настройки
- * или как цель — доходит до ветки, которая строит текст отказа. Ответ обязан
- * остаться тем же отказом с текстом, а не TypeError вместо него.
+ * A "strange" value (thrown by a hook or a resolver, passed in the settings
+ * or as the target) reaches the branch that builds the rejection text. The answer must
+ * stay the same rejection with a text, not a TypeError instead of it.
  */
-describe('«странное» значение в ветке отказа — понятный отказ, а не TypeError', () => {
+describe('a "strange" value in the rejection branch gives a clear rejection, not a TypeError', () => {
   it.each(STRANGE)(
-    'хук onBlocked бросил значение %s — отказ в силе, предупреждение с текстом',
+    'the onBlocked hook threw a value %s: the rejection stands, a warning with a text',
     async (_label, make) => {
       const warnings: string[] = [];
       jest.spyOn(process, 'emitWarning').mockImplementation((message) => {
@@ -107,26 +107,26 @@ describe('«странное» значение в ветке отказа — �
       const { error } = await connectWith(connector, '127.0.0.1', 443);
       expect((error as NodeJS.ErrnoException | null)?.code).toBe('ERR_NET_GUARD_BLOCKED_DESTINATION');
       expect(warnings).toEqual([
-        'net-guard: хук onBlocked бросил исключение (отказ в силе): [object Object]',
+        'net-guard: the onBlocked hook threw an exception (the rejection stands): [object Object]',
       ]);
     },
   );
 
   it.each(STRANGE)(
-    'резолвер отказал значением %s — причина «не разрешилось» с текстом',
+    'the resolver rejected with a value %s: a "did not resolve" reason with a text',
     async (_label, make) => {
       await expect(nonPublicResolvedReason('svc.example', () => Promise.reject(make()))).resolves.toBe(
-        'имя «svc.example» не разрешилось: [object Object]',
+        'name "svc.example" did not resolve: [object Object]',
       );
     },
   );
 
-  it.each(STRANGE)('цель URL — значение %s — отказ «не разбирается»', (_label, make) => {
-    expect(nonPublicUrlReason(make() as string)).toBe('URL «[object Object]» не разбирается');
+  it.each(STRANGE)('a URL target that is a value %s is rejected as "does not parse"', (_label, make) => {
+    expect(nonPublicUrlReason(make() as string)).toBe('URL "[object Object]" does not parse');
   });
 
-  it('порт соединения: число по valueOf вне разрешённых, toString бросает — отказ порта с текстом', async () => {
-    // Number() читает valueOf (8080 — вне разрешённых), String() — бросающий toString.
+  it('connection port: a number by valueOf outside the allowed ones, a throwing toString: a port rejection with a text', async () => {
+    // Number() reads valueOf (8080 is outside the allowed ones), String() the throwing toString.
     const port = {
       valueOf: () => 8080,
       toString: () => {
@@ -135,47 +135,47 @@ describe('«странное» значение в ветке отказа — �
     };
     const connector = createGuardedConnect(build, { allowedPorts: [443] }) as unknown as UndiciConnector;
     const { error } = await connectWith(connector, '93.184.216.34', port);
-    expect(error?.message).toContain('порт [object Object] вне разрешённых (443)');
+    expect(error?.message).toContain('port [object Object] is outside the allowed ones (443)');
   });
 
-  describe('настройки', () => {
-    const fetchImpl: FetchLike = () => Promise.reject(new Error('не должен вызываться'));
+  describe('settings', () => {
+    const fetchImpl: FetchLike = () => Promise.reject(new Error('must not be called'));
     const dispatcher = {};
 
-    it.each(STRANGE)('allowedSchemes — значение %s', (_label, make) => {
+    it.each(STRANGE)('allowedSchemes: value %s', (_label, make) => {
       expect(() => nonPublicUrlReason('https://a.example/', { allowedSchemes: [make() as string] })).toThrow(
-        'allowedSchemes: «[object Object]» — не схема URL',
+        'allowedSchemes: "[object Object]" is not a URL scheme',
       );
     });
 
-    it.each(STRANGE)('allowedPorts — значение %s', (_label, make) => {
+    it.each(STRANGE)('allowedPorts: value %s', (_label, make) => {
       expect(() => nonPublicUrlReason('https://a.example/', { allowedPorts: [make() as number] })).toThrow(
-        'allowedPorts: порт [object Object] — ожидается целое от 1 до 65535',
+        'allowedPorts: port [object Object]: an integer from 1 to 65535 is expected',
       );
     });
 
-    it.each(STRANGE)('maxRedirects — значение %s', (_label, make) => {
+    it.each(STRANGE)('maxRedirects: value %s', (_label, make) => {
       expect(() =>
         createSafeFetch({ fetch: fetchImpl, dispatcher, maxRedirects: make() as number } as never),
-      ).toThrow('maxRedirects — целое от 0 до 100, получено [object Object]');
+      ).toThrow('maxRedirects must be an integer from 0 to 100, got [object Object]');
     });
 
-    it.each(STRANGE)('lookupTimeoutMs — значение %s', (_label, make) => {
+    it.each(STRANGE)('lookupTimeoutMs: value %s', (_label, make) => {
       expect(() => createGuardedLookup({ lookupTimeoutMs: make() as number })).toThrow(
-        'lookupTimeoutMs — целое от 1 до 2147483647, получено [object Object]',
+        'lookupTimeoutMs must be an integer from 1 to 2147483647, got [object Object]',
       );
     });
 
-    it.each(STRANGE)('resolver — значение %s', (_label, make) => {
+    it.each(STRANGE)('resolver: value %s', (_label, make) => {
       expect(() => createGuardedLookup({ resolver: make() as never })).toThrow(
-        'net-guard: неизвестный resolver «[object Object]»',
+        'net-guard: unknown resolver "[object Object]"',
       );
     });
 
-    it.each(STRANGE)('sensitiveHeaders — значение %s', (_label, make) => {
+    it.each(STRANGE)('sensitiveHeaders: value %s', (_label, make) => {
       expect(() =>
         createSafeFetch({ fetch: fetchImpl, dispatcher, sensitiveHeaders: [make() as string] } as never),
-      ).toThrow('createSafeFetch: sensitiveHeaders — «[object Object]» не имя заголовка');
+      ).toThrow('createSafeFetch: sensitiveHeaders: "[object Object]" is not a header name');
     });
   });
 });

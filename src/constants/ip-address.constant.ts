@@ -1,28 +1,28 @@
-/** Размеры и маски адресной арифметики IPv4/IPv6. */
+/** Sizes and masks of IPv4/IPv6 address arithmetic. */
 export const IP_ADDRESS = {
-  /** Байт в адресе IPv4. */
+  /** Bytes in an IPv4 address. */
   ipv4Bytes: 4,
-  /** Байт в адресе IPv6. */
+  /** Bytes in an IPv6 address. */
   ipv6Bytes: 16,
-  /** Групп по 16 бит в адресе IPv6. */
+  /** 16-bit groups in an IPv6 address. */
   ipv6Groups: 8,
-  /** Байт в группе IPv6. */
+  /** Bytes in an IPv6 group. */
   ipv6GroupBytes: 2,
-  /** Основание записи группы IPv6. */
+  /** The radix of an IPv6 group. */
   ipv6GroupRadix: 16,
-  /** На сколько частей делит адрес IPv6 сокращение `::` (оно — одно). */
+  /** Into how many parts the `::` shorthand splits an IPv6 address (there is only one). */
   ipv6CompressedParts: 2,
-  /** Бит в байте. */
+  /** Bits in a byte. */
   bitsPerByte: 8,
-  /** Сдвиг номера бита к номеру байта: log2(bitsPerByte). */
+  /** Shift from a bit index to a byte index: log2(bitsPerByte). */
   bitToByteShift: 3,
-  /** Наибольшее значение октета IPv4. */
+  /** The largest IPv4 octet value. */
   octetMax: 255,
-  /** Маска младшего байта. */
+  /** Mask of the low byte. */
   byteMask: 0xff,
-  /** Старший бит байта. */
+  /** The high bit of a byte. */
   highBit: 0x80,
-  /** Наименьший и наибольший номер порта в хосте (`0` соединением не бывает). */
+  /** The smallest and largest port number in a host (`0` is never a connection). */
   portMin: 1,
   portMax: 65535,
 } as const;

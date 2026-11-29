@@ -1,10 +1,10 @@
 /**
- * Текст брошенного значения, который сам не бросает. Обычное значение — как
- * `String(value)` (у ошибки — «Имя: сообщение»). Но `String()` на значении без
- * прототипа (`Object.create(null)`) или с бросающим `toString` /
- * `Symbol.toPrimitive` бросает TypeError — в ветке, которая разбирает отказ,
- * и исходный отказ терялся бы. Тогда — `message`, если это строка, иначе тег
- * объекта.
+ * The text of a thrown value, which does not throw itself. A regular value is like
+ * `String(value)` (for an error, "Name: message"). But `String()` on a value without a
+ * prototype (`Object.create(null)`) or with a throwing `toString` /
+ * `Symbol.toPrimitive` throws a TypeError, in the branch that handles the rejection,
+ * and the original rejection would be lost. Then it is `message` if that is a string, otherwise the object
+ * tag.
  */
 export function valueText(value: unknown): string {
   try {
@@ -14,7 +14,7 @@ export function valueText(value: unknown): string {
       const message = (value as { message?: unknown } | null)?.message;
       return typeof message === 'string' ? message : Object.prototype.toString.call(value);
     } catch {
-      return '[значение без текста]';
+      return '[value without text]';
     }
   }
 }

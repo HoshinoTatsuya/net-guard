@@ -1,7 +1,7 @@
-/** Туннель через прокси (`CONNECT`): потолки ответа и ожидания. */
+/** Tunnel through a proxy (`CONNECT`): response and wait ceilings. */
 export const PROXY_TUNNEL = {
-  /** Заголовок ответа прокси длиннее — не HTTP-прокси, отказ. */
+  /** A proxy response header longer than this means not an HTTP proxy: rejection. */
   maxResponseHeadBytes: 16 * 1024,
-  /** Ожидание туннеля по умолчанию, мс. */
+  /** Default tunnel wait, ms. */
   connectTimeoutMs: 10_000,
 } as const;

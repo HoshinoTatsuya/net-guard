@@ -1,50 +1,50 @@
 import type { DnsResolverKind } from './dns-resolver-kind.type';
 
 /**
- * Дополнительные запреты ПОВЕРХ встроенных списков — встроенные не заменяются
- * никогда: настройка может только сузить, но не открыть.
+ * Additional prohibitions ON TOP of the built-in lists: the built-in ones are never
+ * replaced: a setting can only narrow, never open.
  *
- * Опечатка (подсеть без префикса, префикс вне длины адреса, зона с `*` или
- * пустая) — исключение при вызове, а не молча пропущенный запрет.
+ * A typo (a subnet without a prefix, a prefix beyond the address length, a zone with `*` or
+ * an empty one) is an exception on the call, not a silently skipped prohibition.
  */
 export interface NetGuardPolicy {
-  /** Подсети в нотации CIDR, IPv4 и IPv6 вперемешку: `10.200.0.0/16`, `2a02:6b8:c00::/40`. */
+  /** Subnets in CIDR notation, IPv4 and IPv6 mixed: `10.200.0.0/16`, `2a02:6b8:c00::/40`. */
   readonly extraBlockedSubnets?: readonly string[];
-  /** Зоны имён: `corp.example` запрещает `corp.example` и `*.corp.example`. Юникод приводится к punycode. */
+  /** Name zones: `corp.example` forbids `corp.example` and `*.corp.example`. Unicode is converted to punycode. */
   readonly extraBlockedNameSuffixes?: readonly string[];
   /**
-   * Сетевые префиксы NAT64 (NSP) сети, ровно `/96`: адрес внутри такого
-   * префикса судится по встроенному IPv4 (последние четыре байта), как
-   * хорошо известный `64:ff9b::/96`. Без этого в IPv6-only кластере
-   * `NSP::a9fe:a9fe` (169.254.169.254) проходил как публичный. Только сужает:
-   * префикс внутри запрещённого диапазона так и остаётся запрещённым.
+   * NAT64 network-specific prefixes (NSP) of the network, exactly `/96`: an address inside such a
+   * prefix is judged by the embedded IPv4 (the last four bytes), like
+   * the well-known `64:ff9b::/96`. Without this, in an IPv6-only cluster
+   * `NSP::a9fe:a9fe` (169.254.169.254) passed as public. Only narrows:
+   * a prefix inside a forbidden range stays forbidden.
    */
   readonly extraNat64Prefixes?: readonly string[];
 }
 
-/** Настройки проверки хоста. */
+/** Host check settings. */
 export interface NonPublicHostOptions extends NetGuardPolicy {
   /**
-   * `true` — хост может нести порт (`example.com:8080`, `10.0.0.1:80`,
-   * `[::1]:443`), он снимается перед проверкой.
+   * `true`: the host may carry a port (`example.com:8080`, `10.0.0.1:80`,
+   * `[::1]:443`), it is stripped before the check.
    *
-   * `false` — порт запрещён в ЛЮБОЙ форме, включая `[IPv6]:порт`.
+   * `false`: a port is forbidden in ANY form, including `[IPv6]:port`.
    *
-   * Не задана — прежнее поведение: порт у имени и IPv4 — отказ, `[IPv6]:порт`
-   * снимается (так разбирал WHATWG URL до 0.2.0). Кто запрещает порт, чтобы
-   * ограничить порт цели, задаёт `false` явно: без него запрет обходится скобками.
+   * Not set: the previous behaviour: a port on a name or IPv4 is a rejection, `[IPv6]:port`
+   * is stripped (that is how WHATWG URL was parsed before 0.2.0). Whoever forbids the port to
+   * restrict the target port sets `false` explicitly: without it the prohibition is bypassed with brackets.
    *
-   * Голый IPv6 (`::1`) порта не несёт никогда: `::1:443` — это тоже адрес.
+   * A bare IPv6 (`::1`) never carries a port: `::1:443` is an address too.
    */
   readonly allowPort?: boolean;
   /**
-   * Потолок ожидания DNS, мс (по умолчанию `NET_GUARD_DEFAULTS.lookupTimeoutMs`).
-   * Не ответил — отказ: «не смогли разрешить» не означает «публичный».
+   * DNS wait ceiling, ms (default `NET_GUARD_DEFAULTS.lookupTimeoutMs`).
+   * No answer means rejection: "could not resolve" does not mean "public".
    */
   readonly lookupTimeoutMs?: number;
   /**
-   * Резолвер `nonPublicResolvedReason`, когда свой `lookup` не передан:
-   * `'c-ares'` (по умолчанию) или `'system'` (getaddrinfo под общим потолком).
+   * The resolver of `nonPublicResolvedReason` when no custom `lookup` is passed:
+   * `'c-ares'` (the default) or `'system'` (getaddrinfo under the shared ceiling).
    */
   readonly resolver?: DnsResolverKind;
 }

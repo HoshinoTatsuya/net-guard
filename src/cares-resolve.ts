@@ -6,19 +6,19 @@ import { mergeDnsAnswers } from './merge-dns-answers';
 import type { ResolveAllAddresses } from './types/resolve-all-addresses.type';
 
 /**
- * Разрешение имени в A и AAAA через c-ares — сеть в цикле событий, без пула
- * потоков libuv. Возвращает отмену: таймаут вызывающего снимает запрос
- * целиком (`resolver.cancel()`), поток и сокет не остаются заняты.
+ * Resolves a name into A and AAAA through c-ares: network in the event loop, without the libuv
+ * thread pool. Returns a cancel: the caller's timeout removes the query
+ * entirely (`resolver.cancel()`), no thread or socket stays busy.
  *
- * c-ares не читает `/etc/hosts` и nsswitch и не применяет `search`/`ndots`
- * из resolv.conf: имя спрашивается ровно таким, каким его проверили.
+ * c-ares does not read `/etc/hosts` and nsswitch and does not apply `search`/`ndots`
+ * from resolv.conf: the name is asked exactly as it was checked.
  *
- * Порядок адресов — `options.order`, а без него — порядок процесса
- * (`dns.getDefaultResultOrder()`, `--dns-result-order`): `net` порядок в
- * `lookup` не передаёт. `ipv6first` — сначала IPv6; `ipv4first` и `verbatim` —
- * сначала IPv4 (у c-ares два отдельных ответа, «порядка getaddrinfo» по
- * RFC 6724 у них нет). При `autoSelectFamily` (по умолчанию) `net` всё равно
- * пробует оба семейства.
+ * Address order is `options.order`, and without it the process order
+ * (`dns.getDefaultResultOrder()`, `--dns-result-order`): `net` does not pass the order to
+ * `lookup`. `ipv6first` means IPv6 first; `ipv4first` and `verbatim` mean
+ * IPv4 first (c-ares has two separate answers, there is no "getaddrinfo order" per
+ * RFC 6724 for them). With `autoSelectFamily` (the default) `net` tries both
+ * families anyway.
  */
 export const caresResolve: ResolveAllAddresses = (hostname, options, callback) => {
   const resolver = CaresResolverPool.acquire();

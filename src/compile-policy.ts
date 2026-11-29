@@ -11,29 +11,29 @@ import { parseIpv6 } from './parse-ipv6';
 import { parseSubnet } from './parse-subnet';
 import type { NetGuardPolicy } from './types/net-guard-policy.type';
 
-/** Политика в разобранном виде: подсети байтами, зоны имён в ASCII. */
+/** The policy in parsed form: subnets as bytes, name zones in ASCII. */
 export interface CompiledPolicy {
   readonly ipv4: ReadonlyArray<readonly [Uint8Array, number]>;
   readonly ipv6: ReadonlyArray<readonly [Uint8Array, number]>;
-  /** Встроенные зоны имён. */
+  /** Built-in name zones. */
   readonly nameSuffixes: readonly string[];
-  /** Зоны из настроек — отдельно: причина отказа у них своя. */
+  /** Zones from the settings, separately: their rejection reason is different. */
   readonly extraNameSuffixes: readonly string[];
-  /** Префиксы `/96`, внутри которых решает встроенный IPv4: хорошо известный NAT64 и NSP из настроек. */
+  /** `/96` prefixes inside which the embedded IPv4 decides: the well-known NAT64 and NSPs from the settings. */
   readonly nat64: ReadonlyArray<readonly [Uint8Array, number]>;
-  /** Глобальный unicast: IPv6 вне него — не публичный. */
+  /** Global unicast: IPv6 outside it is not public. */
   readonly globalUnicast: readonly [Uint8Array, number];
 }
 
-/** Длина префикса NAT64, при которой IPv4 — последние четыре байта (RFC 6052). */
+/** The NAT64 prefix length at which the IPv4 is the last four bytes (RFC 6052). */
 const NAT64_PREFIX_LENGTH = 96;
 
 const LEADING_DOTS = /^\.+/;
 const TRAILING_DOTS = /\.+$/;
 
 /**
- * Встроенные списки — разбор при загрузке модуля: опечатка в подсети роняет
- * импорт, а не молча открывает диапазон.
+ * The built-in lists are parsed at module load: a typo in a subnet crashes
+ * the import instead of silently opening a range.
  */
 const BUILT_IN: CompiledPolicy = Object.freeze({
   ipv4: Object.freeze(BLOCKED_IPV4_SUBNETS.map((subnet) => parseSubnet(subnet, parseIpv4))),
@@ -44,33 +44,33 @@ const BUILT_IN: CompiledPolicy = Object.freeze({
   globalUnicast: parseSubnet(GLOBAL_UNICAST_IPV6, parseIpv6),
 });
 
-/** NSP из настроек: ровно `/96`, иначе исключение — IPv4 при другой длине лежит не в конце адреса. */
+/** An NSP from the settings: exactly `/96`, otherwise an exception: with another length the IPv4 is not at the end of the address. */
 function parseNat64Prefix(raw: string): readonly [Uint8Array, number] {
   const prefix = parseSubnet(raw.trim(), parseIpv6);
   if (prefix[1] !== NAT64_PREFIX_LENGTH) {
     throw new Error(
-      `Префикс NAT64 «${raw}»: поддерживается только /${NAT64_PREFIX_LENGTH} — при другой длине IPv4 ` +
-        'лежит внутри адреса по RFC 6052, и судить его по последним байтам было бы ошибкой',
+      `NAT64 prefix "${raw}": only /${NAT64_PREFIX_LENGTH} is supported: with another length the IPv4 ` +
+        'lies inside the address per RFC 6052, and judging it by the last bytes would be a mistake',
     );
   }
   return prefix;
 }
 
-/** `.Corp.Example.` → `corp.example`, `пример.рф` → `xn--e1afmkfd.xn--p1ai`; иначе — исключение. */
+/** `.Corp.Example.` -> `corp.example`, `bücher.example` -> `xn--bcher-kva.example`; otherwise an exception. */
 function normalizeSuffix(raw: string): string {
   const ascii = domainToASCII(raw.trim().replace(LEADING_DOTS, '').replace(TRAILING_DOTS, ''));
   if (!IP_ADDRESS_SYNTAX.nameSuffix.test(ascii)) {
     throw new Error(
-      `Некорректная зона имени в списке запрещённых: «${raw}» (ожидается вида corp.example, без *)`,
+      `Invalid name zone in the blocked list: "${raw}" (expected like corp.example, without *)`,
     );
   }
   return ascii;
 }
 
 /**
- * Встроенная политика плюс дополнительные запреты. Разбирается при каждом
- * вызове с настройками (их немного, а кэш по объекту настроек не увидел бы
- * правку массива после первого вызова); `createGuardedLookup` разбирает один раз.
+ * The built-in policy plus additional prohibitions. Parsed on every
+ * call with settings (there are few of them, and a cache keyed by the settings object would not see
+ * an edit of the array after the first call); `createGuardedLookup` parses once.
  */
 export function compilePolicy(policy: NetGuardPolicy | undefined): CompiledPolicy {
   const subnets = policy?.extraBlockedSubnets ?? [];

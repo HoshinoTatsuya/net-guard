@@ -7,12 +7,12 @@ import { lookupFamilies } from './lookup-families';
 import { type FakeDnsServer, startFakeDnsServer } from './testing/fake-dns-server';
 
 /**
- * Порядок адресов и флаг ADDRCONFIG у резолвера c-ares — против подставного DNS
- * на 127.0.0.1. `net` при соединении зовёт lookup с `hints: ADDRCONFIG` и БЕЗ
- * `order` (замер: `{"hints":1024,"all":true}`), так что порядок процесса и флаг
- * обязан учесть сам резолвер.
+ * Address order and the ADDRCONFIG flag of the c-ares resolver, against a fake DNS
+ * on 127.0.0.1. On connect `net` calls lookup with `hints: ADDRCONFIG` and WITHOUT
+ * `order` (measured: `{"hints":1024,"all":true}`), so the process order and the flag
+ * must be honoured by the resolver itself.
  */
-describe('c-ares: порядок адресов процесса и ADDRCONFIG', () => {
+describe('c-ares: process address order and ADDRCONFIG', () => {
   let server: FakeDnsServer;
   let savedServers: string[] = [];
   let savedOrder: ReturnType<typeof dns.getDefaultResultOrder>;
@@ -42,7 +42,7 @@ describe('c-ares: порядок адресов процесса и ADDRCONFIG',
           done({ error, address, family })) as LookupCallback);
       },
     );
-  /** Интерфейсы машины: адреса на НЕ-loopback интерфейсе — по семействам. */
+  /** Machine interfaces: addresses on a NON-loopback interface, by family. */
   const interfaces = (
     families: Array<'IPv4' | 'IPv6'>,
     internal = false,
@@ -61,7 +61,7 @@ describe('c-ares: порядок адресов процесса и ADDRCONFIG',
     ),
   });
 
-  it('порядок процесса ipv6first без order в настройках (как зовёт net) — первым IPv6; verbatim — IPv4', async () => {
+  it('process order ipv6first without order in the options (as net calls it): IPv6 first; verbatim: IPv4', async () => {
     dns.setDefaultResultOrder('ipv6first');
     const v6first = await call({ hints: dns.ADDRCONFIG, all: true });
     const single = await call({ hints: 0 });
@@ -84,13 +84,13 @@ describe('c-ares: порядок адресов процесса и ADDRCONFIG',
     });
   });
 
-  it('явный order в настройках сильнее порядка процесса', async () => {
+  it('an explicit order in the options wins over the process order', async () => {
     dns.setDefaultResultOrder('ipv6first');
     const result = await call({ all: true, order: 'ipv4first' });
     expect((result.address as Array<{ family: number }>).map(({ family }) => family)).toEqual([4, 6]);
   });
 
-  it('ADDRCONFIG на машине без IPv6 (только loopback ::1) — вопроса AAAA нет; без флага — есть', async () => {
+  it('ADDRCONFIG on a machine without IPv6 (loopback ::1 only): no AAAA question; without the flag there is one', async () => {
     jest.spyOn(os, 'networkInterfaces').mockReturnValue(interfaces(['IPv4']));
     await call({ hints: dns.ADDRCONFIG, all: true });
     const withFlag = server.questions.map(({ type }) => type).sort();
@@ -100,7 +100,7 @@ describe('c-ares: порядок адресов процесса и ADDRCONFIG',
     expect({ withFlag, withoutFlag }).toEqual({ withFlag: ['A'], withoutFlag: ['A', 'AAAA'] });
   });
 
-  it('ADDRCONFIG: машина только с IPv6 — только AAAA; без адресов вне loopback — оба (флаг не делает поиск невозможным)', () => {
+  it('ADDRCONFIG: an IPv6-only machine gives only AAAA; without non-loopback addresses both (the flag does not make the lookup impossible)', () => {
     const spy = jest.spyOn(os, 'networkInterfaces');
     spy.mockReturnValue(interfaces(['IPv6']));
     const v6only = lookupFamilies({ all: true, hints: dns.ADDRCONFIG });

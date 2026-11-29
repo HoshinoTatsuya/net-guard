@@ -2,16 +2,16 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * undici пакет не импортирует (модуль передаёт вызывающий), но работает с его
- * `Agent`, `buildConnector` и `fetch` — то есть зависит от их формы. Объявление
- * необязательного peer — граница обещания: менеджер пакетов предупредит о
- * мажоре, которого пакет не проверял.
+ * The package does not import undici (the caller passes the module), but it works with its
+ * `Agent`, `buildConnector` and `fetch`, that is, it depends on their shape. Declaring
+ * an optional peer is the boundary of the promise: the package manager will warn about
+ * a major the package has not checked.
  *
- * Обещание обязано совпадать с проверенным: каждый мажор диапазона проверен
- * матрицей потребителей (`scripts/consumer-matrix.sh`, `UNDICI_VERSIONS`), нижняя
- * граница каждого мажора — проверенная версия, и ни одна проверенная версия не
- * выпадает из диапазона. Список версий читается из самой матрицы — дубль здесь
- * разошёлся бы с ней.
+ * The promise must match what was checked: every major of the range is checked by
+ * the consumer matrix (`scripts/consumer-matrix.sh`, `UNDICI_VERSIONS`), the lower
+ * bound of every major is a checked version, and no checked version
+ * falls outside the range. The version list is read from the matrix itself: a duplicate here
+ * would drift from it.
  */
 const ROOT = join(__dirname, '..');
 const manifest = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
@@ -26,17 +26,17 @@ type Version = readonly [number, number, number];
 const parseVersion = (text: string): Version => {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(text);
   if (match === null) {
-    throw new Error(`версия «${text}» — не вида M.m.p`);
+    throw new Error(`version "${text}" is not of the M.m.p form`);
   }
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 };
 
-/** `^M.m.p || ^M.m.p …` → нижние границы. Любая другая форма — отказ, а не «подходит». */
+/** `^M.m.p || ^M.m.p …` → lower bounds. Any other form is a rejection, not "fits". */
 const parseCaretRange = (range: string): Version[] =>
   range.split('||').map((term) => {
     const match = /^\s*\^(\d+\.\d+\.\d+)\s*$/.exec(term);
     if (match?.[1] === undefined) {
-      throw new Error(`часть диапазона «${term}» — не вида ^M.m.p: гейт её не разбирает`);
+      throw new Error(`range part "${term}" is not of the ^M.m.p form: the gate does not parse it`);
     }
     return parseVersion(match[1]);
   });
@@ -49,31 +49,31 @@ const satisfies = (version: Version, floors: readonly Version[]): boolean =>
 const testedVersions = (): Version[] => {
   const match = /^UNDICI_VERSIONS=\(([^)]*)\)$/m.exec(matrix);
   if (match?.[1] === undefined) {
-    throw new Error('в scripts/consumer-matrix.sh нет строки UNDICI_VERSIONS=(…)');
+    throw new Error('scripts/consumer-matrix.sh has no UNDICI_VERSIONS=(…) line');
   }
   return match[1].trim().split(/\s+/).map(parseVersion);
 };
 
-describe('peer undici совпадает с проверенным матрицей', () => {
+describe('the undici peer matches what the matrix checked', () => {
   const range = manifest.peerDependencies?.['undici'] ?? '';
 
-  it('undici — необязательный peer, не зависимость', () => {
+  it('undici is an optional peer, not a dependency', () => {
     expect(range).not.toBe('');
     expect(manifest.peerDependenciesMeta?.['undici']?.optional).toBe(true);
     expect(manifest.dependencies?.['undici']).toBeUndefined();
   });
 
-  it('матрица проверяет не меньше двух мажоров (выборка не выродилась)', () => {
+  it('the matrix checks at least two majors (the sample did not degenerate)', () => {
     expect(new Set(testedVersions().map((version) => version[0])).size).toBeGreaterThanOrEqual(2);
   });
 
-  it('каждая проверенная версия входит в диапазон', () => {
+  it('every checked version is in the range', () => {
     const floors = parseCaretRange(range);
     const outside = testedVersions().filter((version) => !satisfies(version, floors));
     expect(outside.map((version) => version.join('.'))).toEqual([]);
   });
 
-  it('у каждого мажора диапазона нижняя граница — проверенная версия', () => {
+  it('the lower bound of every major of the range is a checked version', () => {
     const tested = testedVersions().map((version) => version.join('.'));
     const untestedFloors = parseCaretRange(range)
       .map((floor) => floor.join('.'))
@@ -81,14 +81,14 @@ describe('peer undici совпадает с проверенным матриц�
     expect(untestedFloors).toEqual([]);
   });
 
-  it('разборщик диапазона не принимает непроверенное: соседние мажоры и версии ниже границы', () => {
+  it('the range parser does not accept what was not checked: neighbouring majors and versions below the bound', () => {
     const floors = parseCaretRange('^7.10.0 || ^8.0.0');
     expect(satisfies([7, 9, 9], floors)).toBe(false);
     expect(satisfies([6, 99, 0], floors)).toBe(false);
     expect(satisfies([9, 0, 0], floors)).toBe(false);
     expect(satisfies([7, 10, 0], floors)).toBe(true);
     expect(satisfies([8, 12, 4], floors)).toBe(true);
-    expect(() => parseCaretRange('>=7')).toThrow('не вида ^M.m.p');
-    expect(() => parseCaretRange('*')).toThrow('не вида ^M.m.p');
+    expect(() => parseCaretRange('>=7')).toThrow('is not of the ^M.m.p form');
+    expect(() => parseCaretRange('*')).toThrow('is not of the ^M.m.p form');
   });
 });

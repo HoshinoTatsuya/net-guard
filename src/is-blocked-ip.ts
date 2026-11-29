@@ -9,15 +9,15 @@ import type { NetGuardPolicy } from './types/net-guard-policy.type';
 
 const BRACKETS = /^\[(.*)\]$/;
 
-/** То же, что `isBlockedIp`, по уже разобранной политике (без повторного разбора на рекурсии). */
+/** The same as `isBlockedIp`, over an already parsed policy (without re-parsing on recursion). */
 export function isBlockedAddress(address: string, policy: CompiledPolicy): boolean {
   const text = (address ?? '').trim().replace(BRACKETS, '$1');
 
-  // Зона (fe80::1%eth0, ff02::1%eth0) бывает только у адресов с областью
-  // действия — link-local и multicast, они запрещены и без неё. Зона у
-  // глобального адреса — нестандартная форма: тоже отказ. Поэтому ответ с
-  // зоной — всегда «запрещён»; классифицирует адрес без зоны (для причины
-  // отказа) `nonPublicHostReason`.
+  // A zone (fe80::1%eth0, ff02::1%eth0) occurs only on scoped
+  // addresses, link-local and multicast, which are forbidden without it too. A zone on a
+  // global address is a non-standard form: also a rejection. So the answer for an address with
+  // a zone is always "forbidden"; `nonPublicHostReason` classifies the address without the zone (for the rejection
+  // reason).
   if (text.includes('%')) {
     return true;
   }
@@ -32,16 +32,16 @@ export function isBlockedAddress(address: string, policy: CompiledPolicy): boole
     return true;
   }
 
-  // Встроенные подсети IPv6 с префиксами встроенного IPv4 не пересекаются,
-  // поэтому порядок для них не важен; а дополнительная подсеть из настроек
-  // (`::ffff:0:0/96`) обязана сработать и на адресе со встроенным IPv4.
+  // The built-in IPv6 subnets do not overlap with the embedded-IPv4 prefixes,
+  // so the order does not matter for them; but an extra subnet from the settings
+  // (`::ffff:0:0/96`) must also match an address with an embedded IPv4.
   if (policy.ipv6.some((subnet) => inSubnet(v6, subnet))) {
     return true;
   }
 
-  // Внутри IPv4-mapped и NAT64 (хорошо известный и NSP из настроек) лежит
-  // IPv4 — решение принимается по нему. Замер: libcurl соединяется с
-  // `[::ffff:127.0.0.1]` и доставляет на loopback.
+  // Inside IPv4-mapped and NAT64 (the well-known one and NSPs from the settings) lies
+  // an IPv4, and the decision is made by it. Measured: libcurl connects to
+  // `[::ffff:127.0.0.1]` and delivers to loopback.
   if (inSubnet(v6, IPV6_EMBEDDED_IPV4.mapped) || policy.nat64.some((prefix) => inSubnet(v6, prefix))) {
     return isBlockedAddress(
       Array.from(v6.subarray(IP_ADDRESS.ipv6Bytes - IP_ADDRESS.ipv4Bytes)).join('.'),
@@ -49,17 +49,17 @@ export function isBlockedAddress(address: string, policy: CompiledPolicy): boole
     );
   }
 
-  // Вне глобального unicast — не интернет: нераспределённое пространство
-  // IANA и всё, чего нет в списках, — отказ, а не пропуск.
+  // Outside global unicast it is not the internet: unallocated IANA
+  // space and everything not in the lists is a rejection, not a pass.
   return !inSubnet(v6, policy.globalUnicast);
 }
 
 /**
- * Адрес (IPv4 или IPv6 в каноническом или сокращённом виде, в скобках или без)
- * не публичный. То, что не разбирается как адрес, тоже считается запрещённым:
- * «не смогли определить» и «безопасно» — разные ответы.
+ * The address (IPv4 or IPv6 in canonical or shortened form, with or without brackets)
+ * is not public. What does not parse as an address is also treated as forbidden:
+ * "could not determine" and "safe" are different answers.
  *
- * `policy` — дополнительные подсети поверх встроенных (встроенные не снимаются).
+ * `policy`: extra subnets on top of the built-in ones (the built-in ones are never removed).
  */
 export function isBlockedIp(address: string, policy?: NetGuardPolicy): boolean {
   return isBlockedAddress(address, compilePolicy(policy));

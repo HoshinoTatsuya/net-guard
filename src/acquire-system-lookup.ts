@@ -3,12 +3,12 @@ import { systemLookupLimit } from './system-lookup-limit';
 import { systemSlotRelease } from './system-slot-release';
 
 /**
- * Занять слот системного поиска. `null` — потолок исчерпан: вызывающий ждёт в
- * очереди пакета (`state.systemWaiting`), а не ставит поиск в очередь пула.
- * Иначе — функция освобождения; её зовут на НАСТОЯЩЕМ ответе `getaddrinfo`
- * (поток пула занят до него, таймаут его не освобождает). Освобождённый слот
- * переходит первому ждущему, не возвращаясь в общий счёт. Повторный вызов
- * освобождения — ничего не делает: слот не возвращается дважды.
+ * Take a system lookup slot. `null` means the ceiling is exhausted: the caller waits in
+ * the package queue (`state.systemWaiting`) instead of queueing the lookup in the pool.
+ * Otherwise a release function; it is called on the REAL `getaddrinfo` answer
+ * (the pool thread is busy until then, the timeout does not free it). A released slot
+ * passes to the first waiter without returning to the shared count. A repeated call
+ * of the release does nothing: a slot is never returned twice.
  */
 export function acquireSystemLookup(limit: number = systemLookupLimit()): (() => void) | null {
   const state = netGuardState();

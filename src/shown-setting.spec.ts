@@ -3,17 +3,17 @@ import { createGuardedHttpAgent } from './guarded-agent';
 import type { AllowedPorts } from './types/allowed-ports.type';
 
 /**
- * Значение настройки, на котором JSON.stringify бросает (BigInt, цикл, бросающий
- * toJSON): отказ «настройка неверна» обязан остаться отказом с текстом, а не
- * подмениться «Do not know how to serialize a BigInt» из строки сообщения.
+ * A setting value on which JSON.stringify throws (BigInt, a cycle, a throwing
+ * toJSON): the "setting is invalid" rejection must stay a rejection with a text, not
+ * be replaced by "Do not know how to serialize a BigInt" from the message string.
  */
-describe('текст отказа настройки списка не бросает на значении, которое не сериализуется', () => {
+describe('the list setting rejection text does not throw on a value that cannot be serialized', () => {
   const cyclic = (): unknown => {
     const value: Record<string, unknown> = {};
     value.self = value;
     return value;
   };
-  // JSON.stringify бросает на цикле, String() — на значении без прототипа: оба пути разом.
+  // JSON.stringify throws on a cycle, String() on a value without a prototype: both paths at once.
   const cyclicBare = (): unknown => {
     const value = Object.create(null) as Record<string, unknown>;
     value.self = value;
@@ -22,27 +22,27 @@ describe('текст отказа настройки списка не брос�
 
   it.each([
     ['BigInt', (): unknown => BigInt(443), '443'],
-    ['цикл', cyclic, '[object Object]'],
-    ['цикл без прототипа', cyclicBare, '[object Object]'],
-  ])('allowedPorts: %s — понятный отказ', (_label, make, text) => {
+    ['cycle', cyclic, '[object Object]'],
+    ['cycle without a prototype', cyclicBare, '[object Object]'],
+  ])('allowedPorts: %s gives a clear rejection', (_label, make, text) => {
     expect(() => createGuardedHttpAgent({ allowedPorts: make() as AllowedPorts })).toThrow(
-      new Error(`allowedPorts — непустой список портов или 'any', получено ${text}`),
+      new Error(`allowedPorts must be a non-empty list of ports or 'any', got ${text}`),
     );
   });
 
   it.each([
     ['BigInt', (): unknown => BigInt(1), '1'],
-    ['цикл', cyclic, '[object Object]'],
-  ])('allowedSchemes: %s — понятный отказ', (_label, make, text) => {
-    // Публичный createSafeFetch раньше схем требует защищённый dispatcher — разбор настроек проверяется напрямую.
+    ['cycle', cyclic, '[object Object]'],
+  ])('allowedSchemes: %s gives a clear rejection', (_label, make, text) => {
+    // The public createSafeFetch requires a guarded dispatcher before the schemes, so option parsing is checked directly.
     expect(() => compileAllowedSchemes(make() as readonly string[])).toThrow(
-      new Error(`allowedSchemes — непустой список схем, получено ${text}`),
+      new Error(`allowedSchemes must be a non-empty list of schemes, got ${text}`),
     );
   });
 
-  it('КОНТРОЛЬ: обычное неверное значение — тот же текст, что и раньше (JSON)', () => {
+  it('CONTROL: an ordinary invalid value gives the same text as before (JSON)', () => {
     expect(() => createGuardedHttpAgent({ allowedPorts: [] as unknown as AllowedPorts })).toThrow(
-      new Error("allowedPorts — непустой список портов или 'any', получено []"),
+      new Error("allowedPorts must be a non-empty list of ports or 'any', got []"),
     );
   });
 });

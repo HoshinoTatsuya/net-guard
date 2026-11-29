@@ -6,15 +6,15 @@ import { openProxyTunnel } from './open-proxy-tunnel';
 import type { ConnectionGuard } from './types/connection-guard.type';
 
 /**
- * Соединение с целью через прокси: имя разрешает ЗАЩИЩЁННЫЙ lookup (все
- * адреса проверены), прокси получает `CONNECT` на проверенный литерал — сам он
- * имя не разрешает, и подменить ответ DNS между проверкой и соединением нечем.
- * Проверку хоста и порта вызывающий делает до (`guard.refuse`).
+ * Connection to the target through a proxy: the name is resolved by the GUARDED lookup (all
+ * addresses checked), the proxy receives `CONNECT` to the checked literal: it does not
+ * resolve the name itself, and nothing can swap the DNS answer between the check and the connection.
+ * The caller checks the host and the port before (`guard.refuse`).
  *
- * Адреса пробуются по порядку ответа DNS: прокси ОТКАЗАЛ в туннеле к адресу
- * (502 на IPv6, которого у прокси нет, 403 по его политике) — следующий адрес
- * той же проверенной выборки. Прокси недоступен или молчит — отказ сразу:
- * дело не в адресе цели, и перебор только умножил бы ожидание.
+ * Addresses are tried in the order of the DNS answer: if the proxy REFUSED a tunnel to an address
+ * (502 on IPv6 the proxy does not have, 403 by its policy), the next address
+ * of the same checked set is tried. If the proxy is unreachable or silent, the rejection is immediate:
+ * the target address is not the problem, and iterating would only multiply the wait.
  */
 export function connectViaProxy(
   guard: ConnectionGuard,
@@ -32,7 +32,7 @@ export function connectViaProxy(
   guard.lookup(host, { all: true }, (error, addresses) => {
     const candidates = (addresses ?? []) as LookupAddress[];
     if (error !== null || candidates.length === 0) {
-      callback(error ?? new Error(`имя «${host}» не разрешилось`), null);
+      callback(error ?? new Error(`name "${host}" did not resolve`), null);
       return;
     }
     const attempt = (index: number): void => {

@@ -4,17 +4,17 @@ import { PassThrough } from 'node:stream';
 import { createGuardedProxyAgents } from './guarded-proxy-agents';
 
 /**
- * Окно между отдачей сокета туннеля агенту и подпиской запроса на его 'error'.
- * Обрыв, прочитанный в том же цикле, что и ответ прокси, выстреливает через
- * nextTick. Прежде сокет отдавался агенту тоже через nextTick, а http-клиент
- * подписывается ещё одним nextTick позже — ошибка улетала в пустоту и роняла
- * процесс (uncaughtException). Туннель подменён: сокет-поток, который
- * обрывается сразу после отдачи, — ровно это упорядочивание, без гонки сети.
+ * The window between handing the tunnel socket to the agent and the request subscribing to its 'error'.
+ * A reset read in the same tick as the proxy response fires through
+ * nextTick. Previously the socket was also handed to the agent through nextTick, and the http client
+ * subscribes one more nextTick later: the error went nowhere and crashed
+ * the process (uncaughtException). The tunnel is replaced: a socket stream that
+ * resets right after the handover gives exactly this ordering, without a network race.
  *
- * Замер: на Node 24.11.0 http-клиент подписывается на 'error' в onSocketNT
- * (nextTick) — прежняя отдача роняла процесс; с 24.22 клиент подписывается
- * синхронно в onSocket, и окно закрыто им самим. Поэтому второй тест моделирует
- * потребителя, подписывающегося через nextTick, — независимо от версии Node.
+ * Measured: on Node 24.11.0 the http client subscribes to 'error' in onSocketNT
+ * (nextTick), and the previous handover crashed the process; since 24.22 the client subscribes
+ * synchronously in onSocket, and the window is closed by it. That is why the second test models
+ * a consumer that subscribes through nextTick, regardless of the Node version.
  */
 jest.mock('./connect-via-proxy', () => ({
   connectViaProxy: (
@@ -28,30 +28,30 @@ jest.mock('./connect-via-proxy', () => ({
     setImmediate(() => {
       const socket = new PassThrough();
       callback(null, socket);
-      // Обрыв, уже прочитанный из сети: 'error' уйдёт через nextTick.
+      // A reset already read from the network: 'error' will fire through nextTick.
       socket.destroy(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }));
     });
   },
 }));
 
-describe('createGuardedProxyAgents: отдача сокета туннеля', () => {
-  it('обрыв сразу после отдачи — ошибка запроса, а не uncaughtException', async () => {
+describe('createGuardedProxyAgents: handing over the tunnel socket', () => {
+  it('a reset right after the handover is a request error, not an uncaughtException', async () => {
     const uncaught: unknown[] = [];
     const onUncaught = (error: unknown): void => {
       uncaught.push(error);
     };
-    // Свой слушатель первым: без него jest принял бы падение за провал теста без итога.
+    // Our own listener first: without it jest would take the crash for a test failure without a result.
     process.prependListener('uncaughtException', onUncaught);
     try {
       const agents = createGuardedProxyAgents({ proxy: 'http://127.0.0.1:3128', allowedPorts: 'any' });
       const result = await new Promise<string>((done) => {
         get('http://93.184.216.34/', { agent: agents.http }, (response) =>
-          done(`ответ ${response.statusCode}`),
-        ).on('error', (error: NodeJS.ErrnoException) => done(`ошибка запроса ${error.code}`));
+          done(`response ${response.statusCode}`),
+        ).on('error', (error: NodeJS.ErrnoException) => done(`request error ${error.code}`));
       });
       await new Promise((done) => setImmediate(done));
       expect({ result, uncaught: uncaught.map((error) => (error as NodeJS.ErrnoException).code) }).toEqual({
-        result: 'ошибка запроса ECONNRESET',
+        result: 'request error ECONNRESET',
         uncaught: [],
       });
     } finally {
@@ -59,20 +59,20 @@ describe('createGuardedProxyAgents: отдача сокета туннеля', (
     }
   });
 
-  it('потребитель, подписывающийся на error через nextTick (http-клиент Node до 24.22), обрыв получает', async () => {
+  it('a consumer subscribing to error through nextTick (the Node http client before 24.22) receives the reset', async () => {
     const agents = createGuardedProxyAgents({ proxy: 'http://127.0.0.1:3128', allowedPorts: 'any' });
     const outcome = await new Promise<string>((done) => {
-      // Так подписывался ClientRequest до 24.22: onSocket → nextTick(onSocketNT) → socket.on('error').
+      // That is how ClientRequest subscribed before 24.22: onSocket -> nextTick(onSocketNT) -> socket.on('error').
       agents.http.createConnection({ host: '93.184.216.34', port: 80 } as never, (error, socket) => {
         if (error !== null) {
-          done(`ошибка колбэка ${String(error)}`);
+          done(`callback error ${String(error)}`);
           return;
         }
         process.nextTick(() =>
-          socket.on('error', (late: NodeJS.ErrnoException) => done(`ошибка сокета ${late.code}`)),
+          socket.on('error', (late: NodeJS.ErrnoException) => done(`socket error ${late.code}`)),
         );
       });
-    }).catch((error: unknown) => `исключение ${String(error)}`);
-    expect(outcome).toBe('ошибка сокета ECONNRESET');
+    }).catch((error: unknown) => `exception ${String(error)}`);
+    expect(outcome).toBe('socket error ECONNRESET');
   });
 });

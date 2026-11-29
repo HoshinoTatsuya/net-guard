@@ -2,11 +2,11 @@ import { REDIRECT_HEADERS } from './constants/redirect-headers.constant';
 import { isStreamBody } from './is-stream-body';
 
 /**
- * Настройки следующего запроса после редиректа — по правилам fetch: 303 (и
- * 301/302 у POST) становятся GET без тела; на другой origin не уходят
- * учётные данные, `host` и заголовки из `sensitive`. Редирект, который требует
- * отправить тело-поток повторно (307/308), — `TypeError`, как у fetch: поток
- * уже прочитан, а запрос без тела был бы другим запросом.
+ * Settings of the next request after a redirect, by the fetch rules: 303 (and
+ * 301/302 for POST) become GET without a body; credentials, `host` and the headers from `sensitive`
+ * do not go to another origin. A redirect that requires
+ * sending a stream body again (307/308) is a `TypeError`, as in fetch: the stream
+ * is already read, and a request without the body would be a different request.
  */
 export function redirectInit(
   init: { method: string; headers: Headers; body: unknown },
@@ -30,15 +30,15 @@ export function redirectInit(
     }
   }
   if (from.origin !== to.origin) {
-    // Учётные данные на другой origin не уходят (как у браузера и fetch).
+    // Credentials do not go to another origin (as in browsers and fetch).
     for (const name of [...REDIRECT_HEADERS.crossOriginDropped, ...sensitive]) {
       headers.delete(name);
     }
   }
   if (!toGet && isStreamBody(init.body)) {
     throw new TypeError(
-      `редирект ${status} на ${to.href} требует отправить тело запроса повторно, а тело — поток, ` +
-        'уже прочитанный; передайте тело строкой/байтами/Blob или обработайте редирект сами (redirect: manual)',
+      `redirect ${status} to ${to.href} requires sending the request body again, but the body is a stream ` +
+        'that is already read; pass the body as a string/bytes/Blob or handle the redirect yourself (redirect: manual)',
     );
   }
   return toGet

@@ -1,14 +1,14 @@
 import { createSocket, type Socket } from 'node:dgram';
 import { isIPv4, isIPv6 } from 'node:net';
 
-/** Запись таблицы подставного DNS: адреса имени или «молчать» (неотвечающий сервер). */
+/** A fake DNS table entry: the name's addresses or "stay silent" (a non-responding server). */
 export type FakeDnsRecord = readonly string[] | 'silent';
 
-/** Подставной DNS-сервер на 127.0.0.1 (UDP): отвечает по таблице, без сети наружу. */
+/** A fake DNS server on 127.0.0.1 (UDP): answers from the table, no outside network. */
 export interface FakeDnsServer {
-  /** `127.0.0.1:порт` — для `dns.setServers`. */
+  /** `127.0.0.1:port`, for `dns.setServers`. */
   readonly address: string;
-  /** Все вопросы, пришедшие серверу: имя и тип (`A`/`AAAA`). */
+  /** All questions that reached the server: name and type (`A`/`AAAA`). */
   readonly questions: Array<{ readonly name: string; readonly type: string }>;
   close(): Promise<void>;
 }
@@ -20,7 +20,7 @@ const FLAGS_ANSWER = 0x8180;
 const RCODE_NXDOMAIN = 3;
 const TTL_SECONDS = 60;
 
-/** Имя вопроса: метки до нулевой; возвращает имя и смещение за ним. */
+/** The question name: labels up to the zero one; returns the name and the offset after it. */
 function readName(packet: Buffer, start: number): { name: string; next: number } {
   const labels: string[] = [];
   let offset = start;
@@ -53,7 +53,7 @@ function addressBytes(address: string): Buffer {
   return bytes;
 }
 
-/** Ответ: заголовок с тем же id, вопрос как есть, записи по таблице (или NXDOMAIN). */
+/** The answer: a header with the same id, the question as is, records from the table (or NXDOMAIN). */
 function answer(
   query: Buffer,
   questionEnd: number,
@@ -70,7 +70,7 @@ function answer(
   const records = wanted.map((address) => {
     const data = addressBytes(address);
     const rr = Buffer.alloc(12);
-    // Имя — ссылкой на вопрос (смещение 12), тип, класс IN, TTL, длина данных.
+    // Name as a pointer to the question (offset 12), type, class IN, TTL, data length.
     rr.writeUInt16BE(0xc000 | HEADER_BYTES, 0);
     rr.writeUInt16BE(type, 2);
     rr.writeUInt16BE(1, 4);
@@ -82,9 +82,9 @@ function answer(
 }
 
 /**
- * Поднять подставной DNS. Имя вне таблицы — NXDOMAIN; `'silent'` — сервер
- * молчит (неотвечающий DNS); адреса — ответ A/AAAA по семейству (нет адресов
- * семейства — пустой ответ, `ENODATA`).
+ * Start a fake DNS. A name outside the table → NXDOMAIN; `'silent'` → the server
+ * stays silent (a non-responding DNS); addresses → an A/AAAA answer by family (no addresses
+ * of the family → an empty answer, `ENODATA`).
  */
 export async function startFakeDnsServer(
   table: Readonly<Record<string, FakeDnsRecord>>,

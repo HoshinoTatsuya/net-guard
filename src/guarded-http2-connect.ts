@@ -12,27 +12,27 @@ import type { GuardedHttp2Connect } from './types/guarded-http2-connect.type';
 export type { GuardedHttp2Connect } from './types/guarded-http2-connect.type';
 
 /**
- * `http2.connect`, который не соединяется с непубличной целью: клиенты
- * `node:http2` идут мимо агентов `http(s)`, и литерал адреса (`https://[::1]/`)
- * `net` соединяет без lookup. Здесь хост и порт сессии проверяются до сокета,
- * имя разрешает защищённый lookup (DNS-ребиндинг закрыт тем же ответом DNS).
- * Отказ по форме хоста, литералу или порту — `BlockedDestinationError`
- * исключением из вызова; имя, разрешившееся во внутренний адрес, — `'error'`
- * сессии с тем же отказом. Соединения нет ни в одном случае.
+ * An `http2.connect` that does not connect to a non-public target: `node:http2`
+ * clients go around the `http(s)` agents, and `net` connects an address literal (`https://[::1]/`)
+ * without lookup. Here the session host and port are checked before the socket,
+ * the name is resolved by the guarded lookup (DNS rebinding is closed by the same DNS answer).
+ * A rejection by host form, literal or port is a `BlockedDestinationError`
+ * thrown from the call; a name resolved to an internal address is an `'error'`
+ * of the session with the same rejection. There is no connection in either case.
  *
  * ```ts
  * const connect = createGuardedHttp2Connect({ extraBlockedSubnets: ['10.200.0.0/16'] });
  * const session = connect('https://api.example.com');
  * ```
  *
- * Сессия http2 — одно TCP-соединение на все её запросы, поэтому проверка на
- * сессию и есть проверка на запрос: `session.request({ ':authority': '10.0.0.1' })`
- * уходит по тому же соединению к уже проверенному серверу, а не к 10.0.0.1
- * (замер: одно соединение у сервера на запросы с разными `:authority`).
- * Слияния соединений (`ORIGIN`, общий сертификат) клиент `node:http2` не делает:
- * новой цели — новый вызов, и он проверяется. Чего защита не видит — что
- * проверенный сервер сам сделает с чужим `:authority` (обратный прокси за ним);
- * это так же для `Host` в HTTP/1.1.
+ * An http2 session is one TCP connection for all its requests, so the check per
+ * session is the check per request: `session.request({ ':authority': '10.0.0.1' })`
+ * goes over the same connection to the already checked server, not to 10.0.0.1
+ * (measured: one connection at the server for requests with different `:authority`).
+ * The `node:http2` client does not coalesce connections (`ORIGIN`, a shared certificate):
+ * a new target means a new call, and it is checked. What the guard does not see is what
+ * the checked server itself does with a foreign `:authority` (a reverse proxy behind it);
+ * the same holds for `Host` in HTTP/1.1.
  */
 export function createGuardedHttp2Connect(options: ConnectionGuardOptions = {}): GuardedHttp2Connect {
   const guard = createConnectionGuard(options);
@@ -40,8 +40,8 @@ export function createGuardedHttp2Connect(options: ConnectionGuardOptions = {}):
     const url = authority instanceof URL ? authority : new URL(authority);
     const https = url.protocol === 'https:';
     const defaultPort = https ? DEFAULT_PORT.https : DEFAULT_PORT.http;
-    // Форма хоста, литерал и порт известны до сессии: отказ — исключением здесь.
-    // Подставной сокет с ошибкой не годится: сессия http2 успевает сказать 'connect'.
+    // Host form, literal and port are known before the session: the rejection is an exception here.
+    // A stub socket with an error does not work: the http2 session manages to emit 'connect'.
     const refused = guard.refuse(url.hostname, url.port, defaultPort);
     if (refused !== null) {
       throw refused;
@@ -52,14 +52,14 @@ export function createGuardedHttp2Connect(options: ConnectionGuardOptions = {}):
       url,
       {
         ...sessionOptions,
-        // Имя разрешает защищённый lookup: во внутренний адрес — 'error' сессии до соединения.
+        // The name is resolved by the guarded lookup: an internal address gives a session 'error' before connecting.
         createConnection: (_url: URL, connectOptions: SecureClientSessionOptions) =>
           https
             ? tlsConnect({
                 ...connectOptions,
                 host,
                 port,
-                // SNI — только имя; у литерала адреса его нет.
+                // SNI is only a name; an address literal has none.
                 ...(isIP(host) === 0 ? { servername: host } : {}),
                 ALPNProtocols: ['h2'],
                 lookup: guard.lookup,

@@ -1,18 +1,18 @@
 import { deepFreeze } from '../deep-freeze';
 
-/** На каком шаге защита отказала — поле `stage` события `onBlocked` и счётчиков `netGuardStats()`. */
+/** The step at which the guard refused: the `stage` field of the `onBlocked` event and of the `netGuardStats()` counters. */
 export const BLOCK_STAGE = {
-  /** Форма хоста: литерал непубличного адреса, внутренняя зона, имя без точки, мусор. */
+  /** Host form: a literal of a non-public address, an internal zone, a dotless name, garbage. */
   host: 'host',
-  /** Имя разрешилось хотя бы в один непубличный адрес. */
+  /** The name resolved to at least one non-public address. */
   address: 'address',
-  /** Имя не разрешилось ни в один адрес. */
+  /** The name did not resolve to any address. */
   emptyAnswer: 'empty-answer',
-  /** Порт цели вне разрешённых (`allowedPorts`). */
+  /** The target port is outside the allowed ones (`allowedPorts`). */
   port: 'port',
-  /** Схема URL вне разрешённых (`allowedSchemes`). */
+  /** The URL scheme is outside the allowed ones (`allowedSchemes`). */
   scheme: 'scheme',
-  /** Соединение через unix-сокет (`socketPath`). */
+  /** A connection through a unix socket (`socketPath`). */
   socketPath: 'socket-path',
 } as const;
 

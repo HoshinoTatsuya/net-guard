@@ -10,21 +10,21 @@ import type { LookupCallback, ResolveAllAddresses } from './guarded-lookup';
 import type { BlockedEvent } from './types/blocked-event.type';
 
 /**
- * Каждая настройка защиты, переданная агенту или коннектору, ОБЯЗАНА дойти до
- * проверки: ключ, потерянный по дороге, молча выключает политику потребителя
- * (свои подсети, зоны, NSP, резолвер, таймаут, хук, порты) — а запрос уходит
- * со встроенной политикой. Каждый ключ — своим утверждением с контролем «без
- * настройки ведёт себя иначе».
+ * Every guard option passed to an agent or a connector MUST reach the
+ * check: a key lost on the way silently turns off the consumer policy
+ * (its subnets, zones, NSP, resolver, timeout, hook, ports), and the request goes out
+ * with the built-in policy. Every key has its own assertion with the control "without
+ * the option it behaves differently".
  */
 type Created = {
-  connect: (host: string, port: number) => Promise<Error | 'соединение'>;
-  /** Настройки, с которыми создано базовое соединение. */
+  connect: (host: string, port: number) => Promise<Error | 'connected'>;
+  /** The options the underlying connection was created with. */
   options: () => object;
-  /** Настройки самого клиента (агента / buildConnector): защита в них уходить не должна. */
+  /** The options of the client itself (agent / buildConnector): guard options must not go there. */
   clientOptions: () => object;
 };
 
-/** Агент с перехваченным базовым соединением: «соединение» — защита пропустила. */
+/** An agent with an intercepted underlying connection: "connected" means the guard let it through. */
 const viaAgent =
   (
     factory: typeof createGuardedHttpAgent | typeof createGuardedHttpsAgent,
@@ -42,9 +42,9 @@ const viaAgent =
     return {
       connect: (host, port) =>
         new Promise((done) => {
-          const socket = agent.createConnection({ host, port }, (error) => done(error ?? 'соединение'));
+          const socket = agent.createConnection({ host, port }, (error) => done(error ?? 'connected'));
           if (socket !== undefined) {
-            done('соединение');
+            done('connected');
           }
         }),
       options: () => seen,
@@ -52,7 +52,7 @@ const viaAgent =
     };
   };
 
-/** Коннектор undici поверх подставного buildConnector. */
+/** An undici connector over a fake buildConnector. */
 const viaConnector = (options: ConnectionGuardOptions): Created => {
   let built: Record<string, unknown> = {};
   const connector = createGuardedConnect((buildOptions: Record<string, unknown>) => {
@@ -63,7 +63,7 @@ const viaConnector = (options: ConnectionGuardOptions): Created => {
     connect: (host, port) =>
       new Promise((done) => {
         connector({ hostname: host, protocol: 'http:', port: String(port) }, (error) =>
-          done(error ?? 'соединение'),
+          done(error ?? 'connected'),
         );
       }),
     options: () => built,
@@ -77,55 +77,55 @@ const CLIENTS: ReadonlyArray<readonly [string, (options: ConnectionGuardOptions)
   ['undici connect', viaConnector],
 ];
 
-/** Вызвать защищённый lookup, который клиент передал бы в net.connect. */
+/** Call the guarded lookup that the client would pass to net.connect. */
 const lookupVia = (created: Created, hostname: string) =>
   new Promise<NodeJS.ErrnoException | null>((done) => {
     const { lookup } = created.options() as { lookup: (h: string, o: object, c: LookupCallback) => void };
     lookup(hostname, {}, (error) => done(error));
   });
 
-const blocked = (result: Error | 'соединение'): string =>
+const blocked = (result: Error | 'connected'): string =>
   result instanceof BlockedDestinationError
-    ? `отказ:${result.stage}`
-    : result === 'соединение'
+    ? `blocked:${result.stage}`
+    : result === 'connected'
       ? result
       : String(result);
 
-describe.each(CLIENTS)('%s: настройки защиты доходят до проверки', (_name, create) => {
+describe.each(CLIENTS)('%s: guard options reach the check', (_name, create) => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
-  it('список ключей защиты не выродился', () => {
+  it('the list of guard keys did not degenerate', () => {
     expect(GUARD_OPTION_KEYS.length).toBe(8);
   });
 
   it('extraBlockedSubnets', async () => {
     expect(
       blocked(await create({ extraBlockedSubnets: ['93.184.216.0/24'] }).connect('93.184.216.34', 80)),
-    ).toBe('отказ:host');
-    expect(blocked(await create({}).connect('93.184.216.34', 80))).toBe('соединение');
+    ).toBe('blocked:host');
+    expect(blocked(await create({}).connect('93.184.216.34', 80))).toBe('connected');
   });
 
   it('extraBlockedNameSuffixes', async () => {
     expect(blocked(await create({ extraBlockedNameSuffixes: ['acme'] }).connect('git.acme', 80))).toBe(
-      'отказ:host',
+      'blocked:host',
     );
-    expect(blocked(await create({}).connect('git.acme', 80))).toBe('соединение');
+    expect(blocked(await create({}).connect('git.acme', 80))).toBe('connected');
   });
 
   it('extraNat64Prefixes', async () => {
     const metadataViaNsp = '2a00:1450:64::a9fe:a9fe';
     expect(
       blocked(await create({ extraNat64Prefixes: ['2a00:1450:64::/96'] }).connect(metadataViaNsp, 80)),
-    ).toBe('отказ:host');
-    expect(blocked(await create({}).connect(metadataViaNsp, 80))).toBe('соединение');
+    ).toBe('blocked:host');
+    expect(blocked(await create({}).connect(metadataViaNsp, 80))).toBe('connected');
   });
 
   it('allowedPorts', async () => {
-    expect(blocked(await create({ allowedPorts: [8443] }).connect('93.184.216.34', 8443))).toBe('соединение');
-    expect(blocked(await create({}).connect('93.184.216.34', 8443))).toBe('отказ:port');
-    expect(blocked(await create({ allowedPorts: 'any' }).connect('93.184.216.34', 6379))).toBe('соединение');
+    expect(blocked(await create({ allowedPorts: [8443] }).connect('93.184.216.34', 8443))).toBe('connected');
+    expect(blocked(await create({}).connect('93.184.216.34', 8443))).toBe('blocked:port');
+    expect(blocked(await create({ allowedPorts: 'any' }).connect('93.184.216.34', 6379))).toBe('connected');
   });
 
   it('onBlocked', async () => {
@@ -135,13 +135,13 @@ describe.each(CLIENTS)('%s: настройки защиты доходят до 
       {
         stage: 'host',
         target: '169.254.169.254',
-        reason: 'адрес 169.254.169.254 не публичный',
+        reason: 'address 169.254.169.254 is not public',
         address: '169.254.169.254',
       },
     ]);
   });
 
-  it('resolve — свой резолвер в защищённом lookup', async () => {
+  it('resolve: a custom resolver in the guarded lookup', async () => {
     const names: string[] = [];
     const resolve: ResolveAllAddresses = (hostname, _options, callback) => {
       names.push(hostname);
@@ -156,7 +156,7 @@ describe.each(CLIENTS)('%s: настройки защиты доходят до 
     });
   });
 
-  it('lookupTimeoutMs — потолок защищённого lookup', async () => {
+  it('lookupTimeoutMs: the guarded lookup ceiling', async () => {
     const silent: ResolveAllAddresses = () => undefined;
     const created = create({ resolve: silent, lookupTimeoutMs: 20 });
     await created.connect('slow.example', 80);
@@ -164,12 +164,14 @@ describe.each(CLIENTS)('%s: настройки защиты доходят до 
     expect(() => create({ lookupTimeoutMs: 0 })).toThrow('lookupTimeoutMs');
   });
 
-  it('resolver — доходит до выбора резолвера (вместе с resolve — исключение)', () => {
-    expect(() => create({ resolver: 'system', resolve: () => undefined })).toThrow('и resolve, и resolver');
-    expect(() => create({ resolver: 'bind' as never })).toThrow('неизвестный resolver');
+  it('resolver reaches the resolver choice (together with resolve it is an exception)', () => {
+    expect(() => create({ resolver: 'system', resolve: () => undefined })).toThrow(
+      'both resolve and resolver',
+    );
+    expect(() => create({ resolver: 'bind' as never })).toThrow('unknown resolver');
   });
 
-  it('защита в настройки клиента не уходит, а lookup клиента — защищённый', async () => {
+  it('guard options do not go to the client options, and the client lookup is guarded', async () => {
     const created = create({
       extraBlockedSubnets: ['198.51.100.0/24'],
       onBlocked: () => undefined,

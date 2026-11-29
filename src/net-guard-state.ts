@@ -1,10 +1,10 @@
 import type { NetGuardState } from './types/net-guard-state.type';
 
 /**
- * Ключ в `globalThis`: две копии пакета в одном процессе (монорепозиторий,
- * разные версии у зависимостей) делят ОДИН пул libuv — значит и один счётчик.
- * Свой счётчик у каждой копии пропустил бы вдвое больше поисков, чем потолок.
- * Состояние создаёт первая копия пакета, остальные берут его же.
+ * A key in `globalThis`: two copies of the package in one process (a monorepo,
+ * different versions in dependencies) share ONE libuv pool, hence one counter too.
+ * A separate counter in each copy would let through twice as many lookups as the ceiling.
+ * The first copy of the package creates the state, the others take the same one.
  */
 export function netGuardState(): NetGuardState {
   const STATE_KEY = Symbol.for('@hoshinotatsuya/net-guard.state.v1');

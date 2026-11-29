@@ -2,29 +2,29 @@ import type { FetchLike } from './fetch-like.type';
 import type { OnBlocked } from './on-blocked.type';
 import type { UrlCheckOptions } from './url-check-options.type';
 
-/** Настройки безопасного fetch. */
+/** Safe fetch settings. */
 export interface SafeFetchOptions extends UrlCheckOptions {
   /**
-   * Защищённый dispatcher undici (`createGuardedDispatcher`) — ОБЯЗАТЕЛЕН:
-   * проверка URL смотрит только форму хоста, а имя, разрешающееся во
-   * внутренний адрес, и DNS-ребиндинг закрывает коннектор соединения.
+   * A guarded undici dispatcher (`createGuardedDispatcher`) is REQUIRED:
+   * the URL check looks only at the host form, while a name resolving to an
+   * internal address and DNS rebinding are closed by the connection connector.
    */
   readonly dispatcher: unknown;
-  /** `fetch` (по умолчанию глобальный); dispatcher должен быть ему совместим. */
+  /** `fetch` (the global one by default); the dispatcher must be compatible with it. */
   readonly fetch?: FetchLike;
-  /** Редиректов не больше (по умолчанию `NET_GUARD_DEFAULTS.maxRedirects`). */
+  /** No more redirects than this (default `NET_GUARD_DEFAULTS.maxRedirects`). */
   readonly maxRedirects?: number;
-  /** Потолок тела ответа, байт (по умолчанию `NET_GUARD_DEFAULTS.maxResponseBytes`). */
+  /** Response body ceiling, bytes (default `NET_GUARD_DEFAULTS.maxResponseBytes`). */
   readonly maxResponseBytes?: number;
-  /** Потолок всего запроса — редиректы и чтение тела, мс (`NET_GUARD_DEFAULTS.fetchTimeoutMs`). */
+  /** Ceiling of the whole request, redirects and body reading, ms (`NET_GUARD_DEFAULTS.fetchTimeoutMs`). */
   readonly timeoutMs?: number;
   /**
-   * Заголовки, которые НЕ уходят на другой origin при редиректе, — вдобавок к
-   * встроенным (`authorization`, `cookie`, `proxy-authorization`, `host`):
-   * свои токены (`x-api-key`, `x-auth-token`), которых fetch не знает.
-   * Регистр не важен; некорректное имя — исключение при создании.
+   * Headers that do NOT go to another origin on a redirect, in addition to
+   * the built-in ones (`authorization`, `cookie`, `proxy-authorization`, `host`):
+   * your own tokens (`x-api-key`, `x-auth-token`) that fetch does not know about.
+   * Case-insensitive; an invalid name is an exception at creation.
    */
   readonly sensitiveHeaders?: readonly string[];
-  /** Хук аудита: отказ проверки URL (первого и каждого редиректа). */
+  /** Audit hook: a URL check rejection (the first one and every redirect). */
   readonly onBlocked?: OnBlocked;
 }

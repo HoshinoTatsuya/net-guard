@@ -1,7 +1,7 @@
 import { IP_ADDRESS } from './constants/ip-address.constant';
 import { IP_ADDRESS_SYNTAX } from './constants/ip-address-syntax.constant';
 
-/** IPv4 в десятичной записи с точками → четыре байта; иначе null. */
+/** IPv4 in dotted decimal notation -> four bytes; otherwise null. */
 export function parseIpv4(text: string): Uint8Array | null {
   const match = IP_ADDRESS_SYNTAX.ipv4Text.exec(text);
   if (!match) {

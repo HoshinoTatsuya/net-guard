@@ -1,10 +1,10 @@
 /**
- * Что делать с портом в хосте (`example.com:8080`, `[::1]:443`).
+ * What to do with a port in the host (`example.com:8080`, `[::1]:443`).
  *
- * - `legacy` — опция `allowPort` не задана: порт у имени и IPv4 — отказ,
- *   `[IPv6]:порт` снимается (так разбирал WHATWG URL до 0.2.0);
- * - `forbid` — `allowPort: false`: порт — отказ в любой форме, включая `[IPv6]:порт`;
- * - `strip` — `allowPort: true`: порт снимается в любой форме.
+ * - `legacy`: the `allowPort` option is not set: a port on a name or IPv4 is a rejection,
+ *   `[IPv6]:port` is stripped (that is how WHATWG URL was parsed before 0.2.0);
+ * - `forbid`: `allowPort: false`: a port is a rejection in any form, including `[IPv6]:port`;
+ * - `strip`: `allowPort: true`: the port is stripped in any form.
  */
 export const HOST_PORT_MODE = {
   legacy: 'legacy',

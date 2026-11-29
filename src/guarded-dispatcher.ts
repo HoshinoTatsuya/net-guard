@@ -3,10 +3,10 @@ import type { GuardedDispatcherOptions } from './types/guarded-dispatcher-option
 import type { UndiciModule } from './types/undici-module.type';
 
 /**
- * Готовый защищённый dispatcher undici: `Agent` с коннектором, который
- * проверяет хост КАЖДОГО соединения (литералы адресов тоже — их `net`
- * соединяет без lookup) и порт, а имя разрешает защищённым lookup. Годится
- * для `undici.fetch`, `undici.request` и глобального `fetch`.
+ * A ready guarded undici dispatcher: an `Agent` with a connector that
+ * checks the host of EVERY connection (address literals too: `net`
+ * connects them without lookup) and the port, and resolves the name with the guarded lookup. Fits
+ * `undici.fetch`, `undici.request` and the global `fetch`.
  *
  * ```ts
  * import * as undici from 'undici';
@@ -14,8 +14,8 @@ import type { UndiciModule } from './types/undici-module.type';
  * await undici.fetch(url, { dispatcher });
  * ```
  *
- * `undici` передаёт вызывающий: зависимости пакета от него нет, версия — та,
- * что у потребителя.
+ * The caller passes `undici`: the package has no dependency on it, the version is the
+ * consumer's.
  */
 export function createGuardedDispatcher<D>(
   undici: UndiciModule<D>,
@@ -24,7 +24,7 @@ export function createGuardedDispatcher<D>(
   const { agent, ...guard } = options;
   if (agent?.connect !== undefined) {
     throw new Error(
-      'createGuardedDispatcher: agent.connect — коннектор защищённый, свой задаётся через options.connect',
+      'createGuardedDispatcher: agent.connect: the connector is guarded, a custom one is set through options.connect',
     );
   }
   return new undici.Agent({ ...agent, connect: createGuardedConnect(undici.buildConnector, guard) });

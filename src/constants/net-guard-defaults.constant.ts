@@ -2,25 +2,25 @@ import { deepFreeze } from '../deep-freeze';
 
 export const NET_GUARD_DEFAULTS = {
   /**
-   * Потолок ожидания DNS. Резолвер по умолчанию (c-ares) по нему ОТМЕНЯЕТ
-   * запрос. Системный (`resolver: 'system'`) — только отпускает вызывающего:
-   * поток пула libuv занят до настоящего ответа getaddrinfo, поэтому у него
-   * ещё и общий на процесс потолок одновременных поисков.
+   * DNS wait ceiling. The default resolver (c-ares) CANCELS the query
+   * when it is reached. The system one (`resolver: 'system'`) only releases the caller:
+   * the libuv pool thread stays busy until the real getaddrinfo answer, which is why it
+   * also has a process-wide ceiling of concurrent lookups.
    */
   lookupTimeoutMs: 10_000,
   /**
-   * Порты цели по умолчанию (`allowedPorts`): SSRF на внутренний порт
-   * публичного адреса (Redis на :6379, панель на :8080) — тот же класс атак,
-   * что и на внутренний адрес. Другие порты — явно, `'any'` — без проверки.
+   * Default target ports (`allowedPorts`): SSRF to an internal port
+   * of a public address (Redis on :6379, a panel on :8080) is the same attack class
+   * as to an internal address. Other ports explicitly, `'any'` without a check.
    */
   allowedPorts: [80, 443],
-  /** Схемы URL по умолчанию (`allowedSchemes`) — безопасный fetch и `nonPublicUrlReason`. */
+  /** Default URL schemes (`allowedSchemes`): the safe fetch and `nonPublicUrlReason`. */
   allowedSchemes: ['http:', 'https:'],
-  /** Безопасный fetch: редиректов не больше (каждый проверяется заново). */
+  /** Safe fetch: no more redirects than this (each one is checked again). */
   maxRedirects: 5,
-  /** Безопасный fetch: потолок тела ответа, байт (10 МиБ). */
+  /** Safe fetch: response body ceiling, bytes (10 MiB). */
   maxResponseBytes: 10 * 1024 * 1024,
-  /** Безопасный fetch: потолок всего запроса — редиректы и чтение тела, мс. */
+  /** Safe fetch: ceiling of the whole request, redirects and body reading, ms. */
   fetchTimeoutMs: 30_000,
 } as const;
 

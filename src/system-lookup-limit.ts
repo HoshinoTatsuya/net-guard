@@ -1,16 +1,16 @@
 import { LIBUV_THREADPOOL } from './constants/libuv-threadpool.constant';
 
 /**
- * Сколько системных поисков (`getaddrinfo`) пакет держит в пуле libuv
- * одновременно. libuv отдаёт «медленной» работе — а getaddrinfo она и есть —
- * не больше `(потоков + 1) / 2` потоков (4 → 2); остальные поиски процесса
- * (драйвер БД, Redis, клиент облака зовут тот же `dns.lookup`) ждут в той же
- * очереди. Пакет берёт на единицу меньше квоты: хоть один поток медленной
- * квоты всегда остаётся процессу. Пул из одного-двух потоков — потолок 1
- * (меньше нельзя — поиск не пошёл бы вовсе).
+ * How many system lookups (`getaddrinfo`) the package keeps in the libuv pool
+ * at once. libuv gives "slow" work (and getaddrinfo is exactly that)
+ * at most `(threads + 1) / 2` threads (4 → 2); the other lookups of the process
+ * (a DB driver, Redis, a cloud client call the same `dns.lookup`) wait in the same
+ * queue. The package takes one less than the quota: at least one thread of the slow
+ * quota always remains for the process. A pool of one or two threads gives a ceiling of 1
+ * (it cannot be lower: the lookup would not run at all).
  *
- * Размер пула libuv читает из `UV_THREADPOOL_SIZE` один раз, при первом
- * использовании пула; здесь — то же значение из окружения.
+ * libuv reads the pool size from `UV_THREADPOOL_SIZE` once, on the first
+ * use of the pool; here it is the same value from the environment.
  */
 export function systemLookupLimit(env: NodeJS.ProcessEnv = process.env): number {
   const parsed = Number(env.UV_THREADPOOL_SIZE);

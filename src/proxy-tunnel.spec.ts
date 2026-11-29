@@ -16,13 +16,13 @@ import type { ResolveAllAddresses } from './types/resolve-all-addresses.type';
 import type { UndiciConnector } from './types/undici-connector.type';
 
 /**
- * Туннель CONNECT против прокси-фикстуры на loopback, которая ведёт себя по
- * заданному режиму. Цель — публичный литерал: прокси её не соединяет, ответ
- * за цель пишет сам (или ведёт туннель на сервер фикстуры).
+ * A CONNECT tunnel against a proxy fixture on loopback that behaves according to
+ * the given mode. The target is a public literal: the proxy does not connect to it, it writes the
+ * target's answer itself (or leads the tunnel to the fixture server).
  */
 type ProxyMode = 'pipe' | 'extra' | 'refuse-v6' | 'close-silently';
 
-describe('туннель через прокси: байты за заголовком, перебор адресов, вызов без колбэка', () => {
+describe('tunnel through a proxy: bytes after the header, address fallback, a call without a callback', () => {
   let target: Server;
   let targetPort = 0;
   let proxy: NetServer;
@@ -36,7 +36,7 @@ describe('туннель через прокси: байты за заголов
   };
 
   beforeAll(async () => {
-    target = createServer((req, res) => res.end(`цель: ${req.headers.host}`));
+    target = createServer((req, res) => res.end(`target: ${req.headers.host}`));
     target.on('connection', track);
     await new Promise<void>((done) => target.listen(0, '127.0.0.1', done));
     targetPort = (target.address() as AddressInfo).port;
@@ -53,7 +53,7 @@ describe('туннель через прокси: байты за заголов
         const requested = /^CONNECT (\S+)/.exec(head)?.[1] ?? '';
         connects.push(requested);
         if (mode === 'extra') {
-          // Ответ туннеля и первые байты цели ОДНОЙ записью: цель, говорящая первой.
+          // The tunnel answer and the first target bytes in ONE write: a target that speaks first.
           client.write('HTTP/1.1 200 Connection Established\r\n\r\nHELLO-FROM-TARGET\n');
         } else if (mode === 'close-silently') {
           client.end();
@@ -115,14 +115,14 @@ describe('туннель через прокси: байты за заголов
           body += chunk;
         });
         response.on('end', () => done(`${response.statusCode} ${body}`));
-      }).on('error', (error: NodeJS.ErrnoException) => done(`ошибка ${error.code}`));
+      }).on('error', (error: NodeJS.ErrnoException) => done(`error ${error.code}`));
     });
 
   /**
-   * Предохранитель: прежняя реализация на байтах за заголовком возвращала их
-   * `unshift` прямо в свой обработчик 'data' — бесконечный синхронный цикл.
-   * Без предохранителя такой тест не упал бы, а повесил процесс jest целиком
-   * (таймаут теста не срабатывает, цикл событий занят).
+   * A safety fuse: the previous implementation returned the bytes after the header with
+   * `unshift` straight into its own 'data' handler, an endless synchronous loop.
+   * Without the fuse such a test would not fail but would hang the whole jest process
+   * (the test timeout does not fire, the event loop is busy).
    */
   const guardAgainstReentry = (): (() => number) => {
     const original = Socket.prototype.unshift;
@@ -130,14 +130,14 @@ describe('туннель через прокси: байты за заголов
     jest.spyOn(Socket.prototype, 'unshift').mockImplementation(function (this: Socket, ...args) {
       calls++;
       if (calls > 5) {
-        throw new Error('unshift повторно вошёл в обработчик туннеля: бесконечный цикл');
+        throw new Error('unshift re-entered the tunnel handler: endless loop');
       }
       return original.apply(this, args as Parameters<typeof original>);
     });
     return () => calls;
   };
 
-  it('байты цели в одном пакете с ответом CONNECT доходят до вызывающего, подписавшегося НЕ сразу; без зацикливания', async () => {
+  it('target bytes in the same packet as the CONNECT answer reach a caller that subscribes NOT right away; no looping', async () => {
     mode = 'extra';
     const unshiftCalls = guardAgainstReentry();
     const outcome = await new Promise<{ received: string; error: string | null }>((done) => {
@@ -146,7 +146,7 @@ describe('туннель через прокси: байты за заголов
           done({ received: '', error: String(error) });
           return;
         }
-        // Как библиотека, вешающая парсер на следующем шаге цикла событий.
+        // Like a library that attaches its parser on the next event loop turn.
         setImmediate(() => {
           let received = '';
           socket.on('data', (chunk: Buffer) => {
@@ -166,7 +166,7 @@ describe('туннель через прокси: байты за заголов
     });
   });
 
-  it('то же через коннектор undici (подписка синхронно в колбэке)', async () => {
+  it('the same through the undici connector (subscription synchronously in the callback)', async () => {
     mode = 'extra';
     guardAgainstReentry();
     const connector = createGuardedConnect(buildConnector, {
@@ -179,7 +179,7 @@ describe('туннель через прокси: байты за заголов
         (error, connected) => {
           const socket = connected as Socket | null | undefined;
           if (error !== null || socket === null || socket === undefined) {
-            done(`ошибка ${String(error)}`);
+            done(`error ${String(error)}`);
             return;
           }
           let data = '';
@@ -199,28 +199,28 @@ describe('туннель через прокси: байты за заголов
     });
   });
 
-  it('прокси отказал в туннеле к первому адресу (IPv6) — следующий адрес той же выборки, запрос проходит', async () => {
+  it('the proxy refused the tunnel to the first address (IPv6): the next address of the same answer is used, the request passes', async () => {
     mode = 'refuse-v6';
     const agents = createGuardedProxyAgents({ proxy: proxyUrl(), resolve });
-    // Прокси на refuse-v6 для IPv4 ведёт туннель на сервер фикстуры.
+    // The proxy in refuse-v6 mode leads the tunnel to the fixture server for IPv4.
     const result = await request('http://dual.example/', agents.http);
     expect({ result, connects }).toEqual({
-      result: '200 цель: dual.example',
+      result: '200 target: dual.example',
       connects: ['[2606:2800:220:1:248:1893:25c8:1946]:80', '93.184.216.34:80'],
     });
   });
 
-  it('прокси закрыл соединение без ответа — отказ сразу, без перебора адресов (дело не в цели)', async () => {
+  it('the proxy closed the connection without an answer: an immediate rejection, no address fallback (the target is not the problem)', async () => {
     mode = 'close-silently';
     const agents = createGuardedProxyAgents({ proxy: proxyUrl(), resolve });
     const result = await request('http://dual.example/', agents.http);
     expect({ result, connects }).toEqual({
-      result: `ошибка ${NET_GUARD_ERROR_CODE.proxyTunnelFailed}`,
+      result: `error ${NET_GUARD_ERROR_CODE.proxyTunnelFailed}`,
       connects: ['[2606:2800:220:1:248:1893:25c8:1946]:80'],
     });
   });
 
-  it('createConnection без колбэка — TypeError, и туннель НЕ открывается (прежде — undefined и ничей туннель)', async () => {
+  it('createConnection without a callback is a TypeError, and the tunnel is NOT opened (previously undefined and an orphan tunnel)', async () => {
     const agents = createGuardedProxyAgents({ proxy: proxyUrl(), resolve });
     const thrown = (() => {
       try {
@@ -229,7 +229,7 @@ describe('туннель через прокси: байты за заголов
         return error;
       }
     })();
-    // Туннель, если бы открылся, успел бы дойти до прокси за этот круг.
+    // A tunnel, had it opened, would have reached the proxy within this turn.
     await new Promise((done) => setTimeout(done, 100));
     expect({ thrown: thrown instanceof TypeError, connects }).toEqual({ thrown: true, connects: [] });
   });

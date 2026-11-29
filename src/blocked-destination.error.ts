@@ -3,22 +3,22 @@ import { NET_GUARD_ERROR_CODE } from './constants/net-guard-error-code.constant'
 import type { BlockStage } from './types/block-stage.type';
 
 /**
- * Отказ защиты: соединение не устанавливалось. Совместим с
- * `NodeJS.ErrnoException` — сокет и HTTP-клиент отдают его в `'error'` как есть.
+ * Guard rejection: the connection was not established. Compatible with
+ * `NodeJS.ErrnoException`: the socket and the HTTP client emit it in `'error'` as is.
  */
 export class BlockedDestinationError extends Error {
   readonly code = NET_GUARD_ERROR_CODE.blockedDestination;
-  /** Имя, которое просили разрешить (или литерал адреса, или путь unix-сокета). */
+  /** The name that was asked to be resolved (or an address literal, or a unix socket path). */
   readonly hostname: string;
-  /** Причина — та же формулировка, что у `nonPublicHostReason`. */
+  /** The reason: the same wording as `nonPublicHostReason`. */
   readonly reason: string;
-  /** Непубличный адрес из ответа DNS, если отказ по адресу. */
+  /** The non-public address from the DNS answer, if the rejection is by address. */
   readonly address: string | undefined;
-  /** Шаг отказа. */
+  /** Rejection step. */
   readonly stage: BlockStage;
 
   constructor(hostname: string, reason: string, address?: string, stage: BlockStage = BLOCK_STAGE.host) {
-    super(`соединение с «${hostname}» запрещено: ${reason}`);
+    super(`connection to "${hostname}" is blocked: ${reason}`);
     this.name = 'BlockedDestinationError';
     this.hostname = hostname;
     this.reason = reason;

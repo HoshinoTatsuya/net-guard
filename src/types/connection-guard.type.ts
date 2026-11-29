@@ -1,19 +1,19 @@
 import type { BlockedDestinationError } from '../blocked-destination.error';
 import type { GuardedLookupFunction } from '../guarded-lookup';
 
-/** Проверка цели соединения — общая для агентов, коннектора undici, http2 и прокси. */
+/** Check of a connection target, shared by the agents, the undici connector, http2 and the proxy. */
 export interface ConnectionGuard {
-  /** Защищённый lookup: имя проверяется ответом DNS, по которому соединятся. */
+  /** Guarded lookup: the name is checked by the DNS answer the connection will use. */
   readonly lookup: GuardedLookupFunction;
   /**
-   * Отказ цели (форма хоста, литерал, порт) или null. Отказ уже учтён: счётчик
-   * и хук `onBlocked`. Пустой порт — порт протокола по умолчанию.
+   * Target rejection (host form, literal, port) or null. The rejection is already recorded: the counter
+   * and the `onBlocked` hook. An empty port means the default port of the protocol.
    */
   refuse(
     host: string,
     port: number | string | null | undefined,
     defaultPort: number,
   ): BlockedDestinationError | null;
-  /** Отказ соединения через unix-сокет: хост при нём не смотрится вовсе. */
+  /** Rejection of a connection through a unix socket: the host is not looked at at all. */
   refuseSocketPath(path: string): BlockedDestinationError;
 }

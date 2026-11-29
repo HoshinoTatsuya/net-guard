@@ -1,7 +1,7 @@
 import type { ConnectionGuardOptions } from './connection-guard-options';
 import { GUARD_OPTION_KEYS } from './constants/guard-option-keys.constant';
 
-/** Делит настройки на защиту и настройки клиента (защита в `net.connect` не уходит). */
+/** Splits the options into guard options and client options (guard options do not go to `net.connect`). */
 export function splitGuardOptions<T extends object>(
   options: T & ConnectionGuardOptions,
 ): { guard: ConnectionGuardOptions; rest: Omit<T, (typeof GUARD_OPTION_KEYS)[number]> } {

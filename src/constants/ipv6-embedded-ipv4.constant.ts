@@ -1,7 +1,7 @@
 /**
- * Подсети IPv6, внутри которых лежит IPv4: решение о публичности
- * принимается по встроенному адресу (последние четыре байта). Замер: libcurl
- * соединяется с `[::ffff:127.0.0.1]` и доставляет запрос на loopback.
+ * IPv6 subnets that carry an IPv4 inside: the decision about publicity
+ * is made by the embedded address (the last four bytes). Measured: libcurl
+ * connects to `[::ffff:127.0.0.1]` and delivers the request to loopback.
  *
  *  - `mapped` — IPv4-mapped `::ffff:0:0/96`;
  *  - `nat64` — `64:ff9b::/96`.

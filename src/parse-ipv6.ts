@@ -2,20 +2,20 @@ import { IP_ADDRESS } from './constants/ip-address.constant';
 import { IP_ADDRESS_SYNTAX } from './constants/ip-address-syntax.constant';
 import { parseIpv4 } from './parse-ipv4';
 
-/** IPv6 (полный, сжатый, со встроенным IPv4) → шестнадцать байт; иначе null. */
+/** IPv6 (full, compressed, with an embedded IPv4) -> sixteen bytes; otherwise null. */
 export function parseIpv6(text: string): Uint8Array | null {
   let head = text;
   let tail: number[] = [];
 
-  // Встроенный IPv4 в конце: ::ffff:127.0.0.1
+  // An embedded IPv4 at the end: ::ffff:127.0.0.1
   const lastColon = head.lastIndexOf(':');
   if (lastColon >= 0 && head.slice(lastColon + 1).includes('.')) {
     const v4 = parseIpv4(head.slice(lastColon + 1));
     if (!v4) {
       return null;
     }
-    // parseIpv4 отдаёт ровно четыре октета; `?? 0` — то же, что сделал бы
-    // побитовый оператор с undefined, — нужен только strict-проверке индексов.
+    // parseIpv4 returns exactly four octets; `?? 0` is what a bitwise operator
+    // on undefined would do, and it is needed only for the strict index check.
     const [a = 0, b = 0, c = 0, d = 0] = v4;
     tail = [(a << IP_ADDRESS.bitsPerByte) | b, (c << IP_ADDRESS.bitsPerByte) | d];
     head = head.slice(0, lastColon + 1);
@@ -51,7 +51,7 @@ export function parseIpv6(text: string): Uint8Array | null {
   const explicit = left.length + right.length + tail.length;
   let groups: number[];
   if (halves.length === IP_ADDRESS.ipv6CompressedParts) {
-    // `::` сжимает хотя бы одну группу: явных групп меньше полного числа.
+    // `::` compresses at least one group: there are fewer explicit groups than the full count.
     if (explicit >= IP_ADDRESS.ipv6Groups) {
       return null;
     }

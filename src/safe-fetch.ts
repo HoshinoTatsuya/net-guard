@@ -18,33 +18,33 @@ import { valueText } from './value-text';
 export type { SafeFetch } from './types/safe-fetch.type';
 
 /**
- * `fetch`, у которого SSRF закрыт не только по адресу: КАЖДЫЙ редирект
- * проверяется заново (схема, порт, хост) до запроса, редиректов не больше
- * `maxRedirects`, тело ответа не длиннее `maxResponseBytes`, весь запрос — с
- * редиректами и чтением тела — не дольше `timeoutMs`. Соединение — через
- * защищённый dispatcher (имя → адреса, DNS-ребиндинг, литералы).
+ * A `fetch` whose SSRF protection is not only by address: EVERY redirect
+ * is checked again (scheme, port, host) before the request, there are at most
+ * `maxRedirects` redirects, the response body is no longer than `maxResponseBytes`, and the whole
+ * request, with redirects and reading the body, takes no longer than `timeoutMs`. The connection
+ * goes through the guarded dispatcher (name → addresses, DNS rebinding, literals).
  *
  * ```ts
  * import * as undici from 'undici';
  * const safeFetch = createSafeFetch({ dispatcher: createGuardedDispatcher(undici), fetch: undici.fetch });
- * const response = await safeFetch(userUrl); // BlockedDestinationError / ERR_NET_GUARD_* — отказ
+ * const response = await safeFetch(userUrl); // BlockedDestinationError / ERR_NET_GUARD_* on rejection
  * ```
  *
- * Отказы: `BlockedDestinationError` (URL или редирект), `ERR_NET_GUARD_TOO_MANY_REDIRECTS`,
- * `ERR_NET_GUARD_RESPONSE_TOO_LARGE` (при чтении тела или сразу по `content-length`),
- * `ERR_NET_GUARD_FETCH_TIMEOUT`. `redirect: 'manual'` в запросе — редирект
- * отдаётся как есть, `'error'` — редирект становится ошибкой.
+ * Rejections: `BlockedDestinationError` (URL or redirect), `ERR_NET_GUARD_TOO_MANY_REDIRECTS`,
+ * `ERR_NET_GUARD_RESPONSE_TOO_LARGE` (while reading the body or right away by `content-length`),
+ * `ERR_NET_GUARD_FETCH_TIMEOUT`. With `redirect: 'manual'` in the request the redirect
+ * is returned as is; with `'error'` the redirect becomes an error.
  *
- * Реализация fetch, прячущая редирект (`type: 'opaqueredirect'`, статус 0, как
- * в браузере), — `TypeError`: ни проверить, ни пройти такой редирект нельзя,
- * а отдать его ответом значило бы молча вернуть пустоту. Таймер `timeoutMs` не
- * держит процесс после отдачи ответа: тело, которое не читают, не мешает выйти.
+ * A fetch implementation that hides the redirect (`type: 'opaqueredirect'`, status 0, as
+ * in a browser) gives a `TypeError`: such a redirect can be neither checked nor followed,
+ * and returning it as the response would silently return nothing. The `timeoutMs` timer does not
+ * hold the process after the response is returned: a body nobody reads does not prevent exiting.
  */
 export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
   if (options.dispatcher === undefined || options.dispatcher === null) {
     throw new Error(
-      'createSafeFetch: нужен защищённый dispatcher (createGuardedDispatcher) — проверка URL видит только ' +
-        'форму хоста, а имя во внутренний адрес и DNS-ребиндинг закрывает коннектор соединения',
+      'createSafeFetch: a guarded dispatcher (createGuardedDispatcher) is required: the URL check sees only ' +
+        'the host form, while a name resolving to an internal address and DNS rebinding are closed by the connection connector',
     );
   }
   const check = compileUrlCheck(options);
@@ -68,11 +68,11 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
   );
   const { dispatcher, onBlocked } = options;
   const sensitive = (options.sensitiveHeaders ?? []).map((name) => {
-    // Некорректное имя заголовка — исключение здесь, а не молча неудалённый токен.
+    // An invalid header name is an exception here, not a token silently left in place.
     try {
       new Headers([[name, '']]);
     } catch {
-      throw new Error(`createSafeFetch: sensitiveHeaders — «${valueText(name)}» не имя заголовка`);
+      throw new Error(`createSafeFetch: sensitiveHeaders: "${valueText(name)}" is not a header name`);
     }
     return name.toLowerCase();
   });
@@ -81,7 +81,7 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
   return async (input, init = {}) => {
     const timeout = netGuardError(
       NET_GUARD_ERROR_CODE.fetchTimeout,
-      `запрос не уложился в ${timeoutMs} мс (timeoutMs) — с редиректами и чтением тела`,
+      `request did not finish within ${timeoutMs} ms (timeoutMs), including redirects and reading the body`,
     );
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(timeout), timeoutMs);
@@ -109,8 +109,8 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
         }
         if (response.type === 'opaqueredirect' && init.redirect !== 'manual') {
           throw new TypeError(
-            'реализация fetch спрятала редирект (opaqueredirect): адрес не виден, проверить и пройти его ' +
-              'нельзя — нужна реализация с настоящим статусом и Location (undici, глобальный fetch Node)',
+            'the fetch implementation hid the redirect (opaqueredirect): the address is not visible, so it can be ' +
+              'neither checked nor followed; use an implementation with the real status and Location (undici, the Node global fetch)',
           );
         }
         const location = response.headers.get('location');
@@ -121,12 +121,12 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
         ) {
           await response.body?.cancel().catch(() => undefined);
           if (init.redirect === 'error') {
-            throw new TypeError(`редирект ${response.status} при redirect: 'error'`);
+            throw new TypeError(`redirect ${response.status} with redirect: 'error'`);
           }
           if (redirects >= maxRedirects) {
             throw netGuardError(
               NET_GUARD_ERROR_CODE.tooManyRedirects,
-              `редиректов больше ${maxRedirects} (maxRedirects); последний — на ${location}`,
+              `more than ${maxRedirects} redirects (maxRedirects); the last one points to ${location}`,
             );
           }
           const next = new URL(location, url);
@@ -134,8 +134,8 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
           url = next;
           continue;
         }
-        // Ответ без тела — раньше проверки content-length: у HEAD и 304 он называет длину
-        // представления, которого в ответе нет, и потолок тела к нему неприменим.
+        // A bodyless response comes before the content-length check: for HEAD and 304 it names the length
+        // of a representation that is not in the response, and the body ceiling does not apply to it.
         if (
           response.body === null ||
           NULL_BODY_STATUSES.includes(response.status) ||
@@ -151,8 +151,8 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
                   statusText: response.statusText,
                   headers: response.headers as Headers,
                 });
-          // Каждый переход — отдельный запрос с redirect: 'manual': адрес и признак редиректа —
-          // свои. Собранному заново ответу — всегда; ответу реализации — если был редирект.
+          // Every hop is a separate request with redirect: 'manual', so the address and the redirect flag
+          // are its own. Set them on a rebuilt response always; on the implementation's response if there was a redirect.
           if (bodyless !== response || (redirects > 0 && Object.isExtensible(bodyless))) {
             Object.defineProperties(bodyless, {
               url: { value: url.href },
@@ -166,7 +166,7 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
           await response.body?.cancel().catch(() => undefined);
           throw netGuardError(
             NET_GUARD_ERROR_CODE.responseTooLarge,
-            `тело ответа ${declared} байт длиннее потолка ${maxBytes} (maxResponseBytes)`,
+            `response body of ${declared} bytes exceeds the ceiling of ${maxBytes} (maxResponseBytes)`,
           );
         }
         const limited = new Response(
@@ -175,12 +175,12 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
           ),
           { status: response.status, statusText: response.statusText, headers: response.headers as Headers },
         );
-        // Ответ собран заново (ради потолка тела) — адрес и признак редиректа переносятся.
+        // The response is rebuilt (for the body ceiling), so the address and the redirect flag are carried over.
         Object.defineProperties(limited, {
           url: { value: url.href },
           redirected: { value: redirects > 0 },
         });
-        // Дальше таймер стережёт только чтение тела: процесс, бросивший тело, он не держит.
+        // From here the timer guards only reading the body: it does not hold a process that abandoned the body.
         timer.unref();
         return limited;
       }

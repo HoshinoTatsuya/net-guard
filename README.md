@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/@hoshinotatsuya/net-guard.svg)](https://www.npmjs.com/package/@hoshinotatsuya/net-guard)
 [![CI](https://github.com/HoshinoTatsuya/net-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/HoshinoTatsuya/net-guard/actions/workflows/ci.yml)
 
-[Русская версия](./README.ru.md) · [Changelog](./CHANGELOG.md)
+[Russian version](./README.ru.md) · [Changelog](./CHANGELOG.md)
 
 **SSRF protection for Node.js.** When your service fetches a URL that a user, a webhook configuration or a crawled page gave it, the destination must be a *public* address — not your Redis, not an admin panel on the internal network, not the outgoing proxy and not the cloud metadata service at `169.254.169.254`.
 
@@ -81,7 +81,7 @@ All snippets in this README are excerpts from [`examples/`](./examples), which `
 | `nonPublicResolvedReason(host, lookup?, options?)` | `Promise<reason \| null>` | the host form, then **every** address from DNS. Resolver failure, timeout (`lookupTimeoutMs`, default 10 s) and an empty answer are reasons. Does not close DNS rebinding by itself — use an agent or connector for the connection |
 | `isBlockedIp(address, policy?)` | `boolean` | for an address you already have: `socket.remoteAddress`, libcurl's `PRIMARY_IP`. Unparseable → `true` |
 
-The reasons are human-readable texts (in Russian, e.g. `адрес 127.0.0.1 не публичный`); for decisions compare with `null`.
+The reasons are human-readable texts (in English, e.g. `address 127.0.0.1 is not public`); for decisions compare with `null`.
 
 ### Agents for `node:http(s)`, axios and got
 
@@ -183,7 +183,7 @@ const policy = {
 - **Not verified:** real axios and got (only the shape of the configs and that the agents are guarded — they are not dependencies of the package), an external corporate proxy.
 - **c-ares does not read `/etc/hosts`, nsswitch, mDNS or `search` domains:** choose `resolver: 'system'` or your own `resolve` if you rely on them.
 - **Functions called without a prebuilt object compile options on every call** (2–4× slower with extra rules); on a hot path create the lookup or agents once.
-- **Messages:** refusal reasons and error messages are in Russian. Codes (`code`, `stage`), constants and the `null`/non-`null` contract are stable; do not parse the texts.
+- **Messages:** refusal reasons and error messages are in English. Codes (`code`, `stage`), constants and the `null`/non-`null` contract are stable; do not parse the texts.
 
 ## Failure behavior
 

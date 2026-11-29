@@ -1,16 +1,16 @@
 import { deepFreeze } from '../deep-freeze';
 
 /**
- * Каким резолвером пакет разрешает имена (опция `resolver`).
+ * Which resolver the package uses to resolve names (the `resolver` option).
  *
- * - `cAres` — по умолчанию: `dns.Resolver` (c-ares). Запросы идут сокетами в
- *   цикле событий, пул потоков libuv не занимают; таймаут ОТМЕНЯЕТ запрос
- *   (`resolver.cancel()`), а не только отпускает вызывающего. Не читает
- *   `/etc/hosts` и nsswitch, не применяет `search` из resolv.conf.
- * - `system` — `dns.lookup` (`getaddrinfo`): видит `/etc/hosts`, nsswitch,
- *   mDNS. Занимает поток пула на всё время поиска, и таймаут пакета поток НЕ
- *   освобождает — поэтому одновременных системных поисков не больше общего на
- *   процесс потолка, сверх него — немедленный отказ.
+ * - `cAres`, the default: `dns.Resolver` (c-ares). Queries go over sockets in the
+ *   event loop and do not occupy the libuv thread pool; the timeout CANCELS the query
+ *   (`resolver.cancel()`), not only releases the caller. Does not read
+ *   `/etc/hosts` and nsswitch, does not apply `search` from resolv.conf.
+ * - `system`: `dns.lookup` (`getaddrinfo`): sees `/etc/hosts`, nsswitch,
+ *   mDNS. Occupies a pool thread for the whole lookup, and the package timeout does NOT
+ *   free the thread, so there are never more concurrent system lookups than the
+ *   process-wide ceiling; beyond it, an immediate rejection.
  */
 export const DNS_RESOLVER = {
   cAres: 'c-ares',

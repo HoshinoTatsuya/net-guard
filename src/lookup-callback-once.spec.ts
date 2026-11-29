@@ -3,16 +3,16 @@ import { nonPublicResolvedReason } from './non-public-resolved-reason';
 import type { ResolveAllAddresses } from './types/resolve-all-addresses.type';
 
 /**
- * Колбэк защищённого lookup зовётся ровно один раз, таймер потолка после
- * ответа снят и процесс не держит: повторный ответ резолвера, поздний таймер
- * и висящий таймер — три разных дефекта, каждый со своим утверждением.
+ * The guarded lookup callback is called exactly once, the ceiling timer is cleared after
+ * the answer and does not hold the process: a repeated resolver answer, a late timer
+ * and a hanging timer are three different defects, each with its own assertion.
  */
-describe('колбэк один раз, таймеры сняты', () => {
+describe('callback once, timers cleared', () => {
   afterEach(() => {
     jest.useRealTimers();
   });
 
-  it('резолвер ответил дважды — колбэк один', async () => {
+  it('the resolver answered twice: one callback', async () => {
     const twice: ResolveAllAddresses = (_host, _options, callback) => {
       callback(null, [{ address: '93.184.216.34', family: 4 }]);
       callback(null, [{ address: '10.0.0.1', family: 4 }]);
@@ -25,7 +25,7 @@ describe('колбэк один раз, таймеры сняты', () => {
     expect(calls).toEqual(['93.184.216.34']);
   });
 
-  it('после ответа таймер потолка снят: время за потолком второго колбэка (ETIMEOUT) не даёт', () => {
+  it('after the answer the ceiling timer is cleared: time beyond the ceiling gives no second callback (ETIMEOUT)', () => {
     jest.useFakeTimers();
     const calls: unknown[] = [];
     const instant: ResolveAllAddresses = (_host, _options, callback) => {
@@ -38,7 +38,7 @@ describe('колбэк один раз, таймеры сняты', () => {
     expect({ calls, timers: jest.getTimerCount() }).toEqual({ calls: ['93.184.216.34'], timers: 0 });
   });
 
-  it('таймер потолка не держит процесс (unref): висящий резолвер не мешает выходу', () => {
+  it('the ceiling timer does not hold the process (unref): a hanging resolver does not prevent exit', () => {
     const silent: ResolveAllAddresses = () => undefined;
     const before = process.getActiveResourcesInfo().filter((kind) => kind === 'Timeout').length;
     createGuardedLookup({ resolve: silent, lookupTimeoutMs: 60_000 })('hang.example', {}, () => undefined);
@@ -46,7 +46,7 @@ describe('колбэк один раз, таймеры сняты', () => {
     expect(after).toBe(before);
   });
 
-  it('nonPublicResolvedReason со своим lookup: после ответа таймер снят', async () => {
+  it('nonPublicResolvedReason with a custom lookup: the timer is cleared after the answer', async () => {
     jest.useFakeTimers();
     const pending = nonPublicResolvedReason('fast.example', async () => [{ address: '93.184.216.34' }], {
       lookupTimeoutMs: 100,
@@ -56,7 +56,7 @@ describe('колбэк один раз, таймеры сняты', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it('nonPublicResolvedReason встроенным резолвером: после ответа таймер снят', async () => {
+  it('nonPublicResolvedReason with the built-in resolver: the timer is cleared after the answer', async () => {
     jest.useFakeTimers();
     const resolve4 = jest
       .spyOn(require('node:dns').Resolver.prototype, 'resolve4')

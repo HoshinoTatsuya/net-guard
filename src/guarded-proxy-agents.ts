@@ -17,21 +17,21 @@ import { splitGuardOptions } from './split-guard-options';
 import type { GuardedProxyAgentOptions } from './types/guarded-proxy-options.type';
 
 /**
- * Пара агентов `http`/`https`, которые ходят через HTTP-прокси, НЕ перенося
- * проверку с цели на прокси. Обычная настройка прокси (`HTTP_PROXY` у axios,
- * undici `ProxyAgent`) соединяется с прокси, и защита видит только его адрес —
- * цель уходит прокси строкой, и её не проверяет никто. Здесь цель проверяется
- * (хост, порт, все адреса из DNS), а прокси получает `CONNECT` на проверенный
- * литерал адреса; TLS к цели — поверх туннеля, с именем цели в SNI.
+ * A pair of `http`/`https` agents that go through an HTTP proxy WITHOUT moving
+ * the check from the target to the proxy. The usual proxy setting (`HTTP_PROXY` in axios,
+ * undici `ProxyAgent`) connects to the proxy, and the guard sees only its address:
+ * the target goes to the proxy as a string, and nobody checks it. Here the target is checked
+ * (host, port, all addresses from DNS), and the proxy receives `CONNECT` to the checked
+ * address literal; TLS to the target goes over the tunnel, with the target name in SNI.
  *
  * ```ts
  * const agents = createGuardedProxyAgents({ proxy: 'http://proxy.corp.example:3128' });
  * axios.get(url, { httpAgent: agents.http, httpsAgent: agents.https, proxy: false });
  * ```
  *
- * Обычный HTTP тоже идёт туннелем (`CONNECT адрес:80`): прокси, разрешающий
- * CONNECT только на 443, такие запросы отвергнет — это видно ошибкой
- * `ERR_NET_GUARD_PROXY_TUNNEL_FAILED`, а не тихим обходом.
+ * Plain HTTP also goes through a tunnel (`CONNECT address:80`): a proxy that allows
+ * CONNECT only to 443 rejects such requests, and that shows up as the error
+ * `ERR_NET_GUARD_PROXY_TUNNEL_FAILED`, not as a silent bypass.
  */
 export function createGuardedProxyAgents(options: GuardedProxyAgentOptions): {
   readonly http: HttpAgent;
@@ -53,13 +53,13 @@ export function createGuardedProxyAgents(options: GuardedProxyAgentOptions): {
     callback: ((err: Error | null, stream: Duplex) => void) | undefined,
     tls: boolean,
   ): Duplex => {
-    // Туннель асинхронный: сокет существует только после ответа прокси. Без
-    // колбэка его некому отдать — прежде вызов возвращал undefined и всё равно
-    // открывал туннель, который оставался висеть ничьим.
+    // The tunnel is asynchronous: the socket exists only after the proxy response. Without
+    // a callback there is nobody to hand it to: previously the call returned undefined and still
+    // opened a tunnel that stayed hanging, owned by nobody.
     if (typeof callback !== 'function') {
       throw new TypeError(
-        'createGuardedProxyAgents: createConnection без колбэка не поддерживается — туннель через прокси ' +
-          'асинхронный, сокет отдаётся только колбэком (так зовёт http.Agent)',
+        'createGuardedProxyAgents: createConnection without a callback is not supported: a tunnel through a proxy ' +
+          'is asynchronous, the socket is handed over only through the callback (that is how http.Agent calls it)',
       );
     }
     const deliver = callback as (error: Error | null, socket: Duplex | null) => void;
@@ -69,14 +69,14 @@ export function createGuardedProxyAgents(options: GuardedProxyAgentOptions): {
       ? guard.refuseSocketPath(options.path)
       : guard.refuse(host, options.port, defaultPort);
     if (refused !== null) {
-      // Отказ до ввода-вывода — асинхронно, как отказ сокета: агент не ждёт колбэк до возврата.
+      // A rejection before I/O is asynchronous, like a socket rejection: the agent does not expect the callback before the return.
       process.nextTick(deliver, refused, null);
       return undefined as unknown as Duplex;
     }
     const port = Number(options.port) || defaultPort;
-    // Колбэк туннеля и так асинхронный (ответ прокси). Сокет отдаётся СРАЗУ, без
-    // nextTick: между отдачей и подпиской вызывающего на 'error' не должно быть
-    // хода, в котором уже прочитанный обрыв соединения выстрелит в пустоту.
+    // The tunnel callback is asynchronous anyway (the proxy response). The socket is handed over IMMEDIATELY, without
+    // nextTick: between the handover and the caller subscribing to 'error' there must be no
+    // turn in which an already read connection reset fires into nowhere.
     connectViaProxy(guard, proxyUrl, host, port, timeoutMs, (error, socket) => {
       if (error !== null || socket === null) {
         deliver(error, null);

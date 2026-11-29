@@ -10,22 +10,22 @@ import type { NonPublicHostOptions } from './types/net-guard-policy.type';
 import { valueText } from './value-text';
 
 /**
- * Проверка хоста ВМЕСТЕ с его адресами: сначала форма имени, затем каждый адрес,
- * в который оно разрешилось. Нужна там, где запрос уходит позже и не нами
- * (постановка задачи в очередь, сохранение цели), — одна проверка имени
- * пропустила бы `evil.example`, указывающий на 10.0.0.1.
+ * Checks a host TOGETHER with its addresses: first the name form, then every address
+ * it resolved to. Needed where the request goes out later and not from us
+ * (queueing a task, storing a target): a name check alone
+ * would let `evil.example` pointing to 10.0.0.1 through.
  *
- * Литерал адреса (`8.8.8.8`, `[2606:4700::1111]`, голый `2606:4700::1111`) в
- * DNS не уходит — он уже проверен по форме. В резолвер уходит имя в
- * проверенном виде (нижний регистр, punycode).
+ * An address literal (`8.8.8.8`, `[2606:4700::1111]`, a bare `2606:4700::1111`) does not
+ * go to DNS: it is already checked by form. The resolver receives the name in the
+ * checked form (lower case, punycode).
  *
- * Резолвер по умолчанию — c-ares (`resolver: 'system'` — getaddrinfo под общим
- * потолком процесса); свой — вторым аргументом `lookup`.
+ * The default resolver is c-ares (`resolver: 'system'` means getaddrinfo under the shared
+ * process ceiling); a custom one is the second argument `lookup`.
  *
- * Отказ резолвера и пустой ответ — отказ: «не смогли разрешить» не означает
- * «публичный». Ограничение: DNS-ребиндинг между этой проверкой и соединением
- * она не закрывает — для него защищённый агент/коннектор HTTP-клиента или
- * проверка адреса установленного соединения (`isBlockedIp` на
+ * A resolver failure and an empty answer are a rejection: "could not resolve" does not mean
+ * "public". Limitation: it does not close DNS rebinding between this check and the connection;
+ * for that use the guarded agent/connector of the HTTP client or
+ * the address check of the established connection (`isBlockedIp` on
  * `socket.remoteAddress`).
  */
 export async function nonPublicResolvedReason(
@@ -35,7 +35,7 @@ export async function nonPublicResolvedReason(
 ): Promise<string | null> {
   const policy = compilePolicy(options);
   const timeoutMs = lookupTimeoutMs(options?.lookupTimeoutMs);
-  // Опечатка в выборе резолвера — исключение и при своём lookup.
+  // A typo in the resolver choice is an exception even with a custom lookup.
   const resolve = pickResolve(options?.resolver === undefined ? {} : { resolver: options.resolver });
   const classified = classifyHost(host, policy, hostPortMode(options?.allowPort));
   if (classified.reason !== null) {
@@ -53,11 +53,11 @@ export async function nonPublicResolvedReason(
         : await raceHostLookup(lookup, hostname, timeoutMs);
   } catch (error) {
     const message = error instanceof Error ? error.message : valueText(error);
-    return `имя «${hostname}» не разрешилось: ${message}`;
+    return `name "${hostname}" did not resolve: ${message}`;
   }
   if (addresses.length === 0) {
-    return `имя «${hostname}» не разрешилось ни в один адрес`;
+    return `name "${hostname}" did not resolve to any address`;
   }
   const blocked = addresses.find(({ address }) => isBlockedAddress(address, policy));
-  return blocked ? `имя «${hostname}» разрешается в непубличный адрес ${blocked.address}` : null;
+  return blocked ? `name "${hostname}" resolves to the non-public address ${blocked.address}` : null;
 }

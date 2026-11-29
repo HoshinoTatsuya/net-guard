@@ -1,42 +1,42 @@
 {
   "src/classify-host.ts": {
     "count": 5,
-    "reason": "TRAILING_DOTS и canonicalIpv6 — шаги разбора внутри classifyHost; HostClassification — её ответ; hostPortMode переводит опцию allowPort в режим, которым classifyHost судит порт"
+    "reason": "TRAILING_DOTS and canonicalIpv6 are parsing steps inside classifyHost; HostClassification is its answer; hostPortMode turns the allowPort option into the mode by which classifyHost judges the port"
   },
   "src/compile-policy.ts": {
     "count": 8,
-    "reason": "CompiledPolicy — ответ compilePolicy; встроенная политика BUILT_IN, разбор префикса NAT64 и нормализация зон — шаги той же компиляции и разбираются при загрузке модуля"
+    "reason": "CompiledPolicy is the answer of compilePolicy; the built-in BUILT_IN policy, NAT64 prefix parsing and zone normalization are steps of the same compilation and are parsed at module load"
   },
   "src/constants/host-port-mode.constant.ts": {
     "count": 2,
-    "reason": "HostPortMode выведен из значений словаря HOST_PORT_MODE (typeof …[keyof …]) и без него не существует; порознь тип и словарь разошлись бы"
+    "reason": "HostPortMode is derived from the values of the HOST_PORT_MODE dictionary (typeof …[keyof …]) and does not exist without it; kept apart, the type and the dictionary would diverge"
   },
   "src/guarded-agent.ts": {
     "count": 11,
-    "reason": "фабрики защищённых http/https агентов и пары агентов делят guardedConnect, splitOptions и классы-наследники Agent; классы не экспортируются, наружу торчат только фабрики"
+    "reason": "the factories of guarded http/https agents and agent pairs share guardedConnect, splitOptions and the Agent subclasses; the classes are not exported, only the factories are public"
   },
   "src/guarded-lookup.ts": {
     "count": 8,
-    "reason": "createGuardedLookup, его типы (колбэк, функция, опции) и guardedLookup — экземпляр со встроенной политикой; fail и answer — ответ в форме dns.lookup: контракт одной функции lookup"
+    "reason": "createGuardedLookup, its types (callback, function, options) and guardedLookup, the instance with the built-in policy; fail and answer build the answer in the dns.lookup shape: the contract of a single lookup function"
   },
   "src/is-blocked-ip.ts": {
     "count": 3,
-    "reason": "isBlockedIp — та же проверка, что isBlockedAddress, по неразобранной политике; BRACKETS — снятие скобок IPv6, общий шаг обеих"
+    "reason": "isBlockedIp is the same check as isBlockedAddress over an unparsed policy; BRACKETS strips IPv6 brackets, a step shared by both"
   },
   "src/lookup-timeout-ms.ts": {
     "count": 2,
-    "reason": "MAX_TIMER_MS — потолок таймера Node, которым lookupTimeoutMs ограничивает ожидание DNS из настроек; условие одной функции"
+    "reason": "MAX_TIMER_MS is the Node timer ceiling by which lookupTimeoutMs bounds the DNS wait from the settings; a condition of a single function"
   },
   "src/split-host.ts": {
     "count": 3,
-    "reason": "HostParts — ответ splitHost, validPort — проверка порта при разборе; вне разбора хоста они не используются"
+    "reason": "HostParts is the answer of splitHost, validPort is the port check during parsing; they are not used outside host parsing"
   },
   "src/testing/fake-dns-server.ts": {
     "count": 12,
-    "reason": "подставной DNS-сервер спек: разбор вопроса и сборка ответа по RFC 1035 — одна сущность с константами формата; в сборку пакета не входит"
+    "reason": "the stub DNS server of the specs: question parsing and answer building per RFC 1035 are one entity with the format constants; not part of the package build"
   },
   "src/types/net-guard-policy.type.ts": {
     "count": 2,
-    "reason": "NonPublicHostOptions расширяет NetGuardPolicy (политика плюс настройки проверки хоста); база и её единственное расширение читаются вместе"
+    "reason": "NonPublicHostOptions extends NetGuardPolicy (the policy plus host check settings); the base and its only extension are read together"
   }
 }

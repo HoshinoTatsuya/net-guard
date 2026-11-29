@@ -1,17 +1,17 @@
 import { IP_ADDRESS } from './constants/ip-address.constant';
 import { IP_ADDRESS_SYNTAX } from './constants/ip-address-syntax.constant';
 
-/** Хост, разобранный на части до классификации. */
+/** A host split into parts before classification. */
 export interface HostParts {
-  /** Имя, IPv4 в любой форме или IPv6 без скобок и без зоны. */
+  /** A name, IPv4 in any form, or IPv6 without brackets and without a zone. */
   readonly host: string;
-  /** IPv6-литерал: в скобках или с двумя и более двоеточиями. */
+  /** An IPv6 literal: in brackets or with two or more colons. */
   readonly ipv6: boolean;
-  /** Был в скобках (`[::1]`, `[::1]:443`). */
+  /** Was in brackets (`[::1]`, `[::1]:443`). */
   readonly bracketed: boolean;
-  /** Зона IPv6 (`eth0` из `fe80::1%eth0` или `[fe80::1%25eth0]`). */
+  /** IPv6 zone (`eth0` from `fe80::1%eth0` or `[fe80::1%25eth0]`). */
   readonly zone: string | null;
-  /** Порт, если был (`8080` из `example.com:8080`). */
+  /** The port, if there was one (`8080` from `example.com:8080`). */
   readonly port: string | null;
 }
 
@@ -21,10 +21,10 @@ const validPort = (port: string): boolean => {
 };
 
 /**
- * `example.com:8080` → имя и порт; `[::1]:443` → IPv6 и порт; `fe80::1%eth0` →
- * IPv6 и зона. Голый IPv6 порта не несёт: `::1:443` — тоже адрес, поэтому
- * больше одного двоеточия без скобок — всегда литерал IPv6. Не разобралось
- * (незакрытая скобка, мусор после неё, порт вне 1–65535, пустая зона) — null.
+ * `example.com:8080` → name and port; `[::1]:443` → IPv6 and port; `fe80::1%eth0` →
+ * IPv6 and zone. A bare IPv6 carries no port: `::1:443` is an address too, so
+ * more than one colon without brackets is always an IPv6 literal. Did not parse
+ * (unclosed bracket, garbage after it, port outside 1–65535, empty zone) → null.
  */
 export function splitHost(raw: string): HostParts | null {
   let host: string;

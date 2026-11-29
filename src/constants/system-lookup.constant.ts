@@ -1,9 +1,9 @@
-/** Очередь системных поисков (`resolver: 'system'`), ждущих свободного слота. */
+/** Queue of system lookups (`resolver: 'system'`) waiting for a free slot. */
 export const SYSTEM_LOOKUP = {
   /**
-   * Ожидающих не больше: сверх — немедленный `ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY`.
-   * Каждое ожидание и так снимается таймаутом вызывающего (`lookupTimeoutMs`);
-   * потолок держит память, когда слот висит, а запросы идут потоком.
+   * No more waiters than this: beyond it, an immediate `ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY`.
+   * Every wait is removed by the caller's timeout anyway (`lookupTimeoutMs`);
+   * the ceiling bounds memory when a slot hangs while requests keep coming.
    */
   maxWaiting: 1024,
 } as const;

@@ -1,6 +1,6 @@
 import type { HostLookup } from './types/host-lookup.type';
 
-/** Свой `lookup` вызывающего: отменить его нельзя — таймаут только отпускает ожидание. */
+/** The caller's own `lookup`: it cannot be cancelled, the timeout only releases the wait. */
 export function raceHostLookup(
   lookup: HostLookup,
   hostname: string,
@@ -10,7 +10,10 @@ export function raceHostLookup(
   return Promise.race([
     lookup(hostname),
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`резолвер не ответил за ${timeoutMs} мс`)), timeoutMs);
+      timer = setTimeout(
+        () => reject(new Error(`resolver did not answer within ${timeoutMs} ms`)),
+        timeoutMs,
+      );
     }),
   ]).finally(() => clearTimeout(timer));
 }

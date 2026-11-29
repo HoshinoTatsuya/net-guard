@@ -10,22 +10,22 @@ import { DEFAULT_PORT } from './constants/default-port.constant';
 import { splitGuardOptions } from './split-guard-options';
 import type { ConnectionGuard } from './types/connection-guard.type';
 
-/** Настройки агента: обычные настройки `http(s).Agent` (кроме `lookup` — он свой) и защита. */
+/** Agent settings: the usual `http(s).Agent` settings (except `lookup`, which is our own) and the guard. */
 export type GuardedAgentOptions<T extends HttpAgentOptions> = Omit<T, 'lookup'> & ConnectionGuardOptions;
 
 type ConnectCallback = (err: Error | null, stream: Duplex) => void;
 type Connect = (options: ClientRequestArgs, callback?: ConnectCallback) => Duplex;
 
-/** Хост по умолчанию у `net.connect`, когда хост не задан. */
+/** The default host of `net.connect` when no host is set. */
 const NET_DEFAULT_HOST = 'localhost';
 
 /**
- * Общая часть `createConnection` обоих агентов. Повторяет ветвление самого
- * `net.connect`: есть `path` — unix-сокет (хост не смотрится) — отказ; хост —
- * литерал (`net` соединится БЕЗ `lookup`) — проверяется здесь, вместе с
- * портом; имя уходит в защищённый `lookup`, который настройками запроса не
- * подменить. Отказ — через колбэк агента (запрос получит `'error'` с
- * `BlockedDestinationError`), сокет не создаётся.
+ * The shared part of `createConnection` of both agents. Repeats the branching of
+ * `net.connect` itself: with `path` it is a unix socket (the host is not looked at): rejection; a host that is
+ * a literal (`net` connects WITHOUT `lookup`) is checked here, together with
+ * the port; a name goes to the guarded `lookup`, which request settings cannot
+ * replace. A rejection goes through the agent callback (the request gets `'error'` with
+ * `BlockedDestinationError`), no socket is created.
  */
 function guardedConnect(
   guard: ConnectionGuard,
@@ -43,21 +43,21 @@ function guardedConnect(
   if (callback === undefined) {
     throw error;
   }
-  // Асинхронно, как отказ резолвера: агент не ждёт колбэк до возврата.
+  // Asynchronously, like a resolver rejection: the agent does not expect the callback before the return.
   process.nextTick(() => (callback as (err: Error) => void)(error));
-  // Агент `node:http` принимает сокет ЛИБО возвратом, ЛИБО колбэком; здесь — колбэком
-  // с ошибкой, и возврат обязан быть пустым (иначе агент взял бы его как сокет).
+  // The `node:http` agent takes a socket EITHER by return OR by callback; here it is by callback
+  // with an error, and the return must be empty (otherwise the agent would take it as a socket).
   return undefined as unknown as Duplex;
 }
 
-/** Делит настройки на защиту и настройки агента; `lookup` агента — защищённый. */
+/** Splits the settings into the guard and the agent settings; the agent's `lookup` is the guarded one. */
 function splitOptions<T extends HttpAgentOptions>(
   options: GuardedAgentOptions<T>,
 ): { guard: ConnectionGuard; agent: T } {
   const { guard: guardOptions, rest } = splitGuardOptions(options);
-  // Опечатка в настройках — исключение при создании агента.
+  // A typo in the settings is an exception when the agent is created.
   const guard = createConnectionGuard(guardOptions);
-  // `lookup` из настроек (если пришёл мимо типов) заменяется защищённым.
+  // A `lookup` from the settings (if it came around the types) is replaced with the guarded one.
   return { guard, agent: { ...rest, lookup: guard.lookup } as unknown as T };
 }
 
@@ -92,12 +92,12 @@ class GuardedHttpsAgent extends HttpsAgent {
 }
 
 /**
- * `http.Agent`, который не соединяется с непубличной целью НИ В КАКОЙ форме
- * хоста. `new http.Agent({ lookup: guardedLookup })` этого не даёт: для хоста-
- * литерала (`http://169.254.169.254/`, `http://127.0.0.1/`) `net` соединяется
- * БЕЗ `lookup`. Здесь литерал и порт проверяются в `createConnection`, имя —
- * через защищённый lookup (DNS-ребиндинг закрыт тем же ответом DNS),
- * `socketPath` — отказ.
+ * An `http.Agent` that does not connect to a non-public target in ANY host
+ * form. `new http.Agent({ lookup: guardedLookup })` does not give that: for a host that is a
+ * literal (`http://169.254.169.254/`, `http://127.0.0.1/`) `net` connects
+ * WITHOUT `lookup`. Here the literal and the port are checked in `createConnection`, a name
+ * through the guarded lookup (DNS rebinding is closed by the same DNS answer),
+ * `socketPath` is a rejection.
  *
  * ```ts
  * const agent = createGuardedHttpAgent({ keepAlive: true });
@@ -109,17 +109,17 @@ export function createGuardedHttpAgent(options: GuardedAgentOptions<HttpAgentOpt
   return new GuardedHttpAgent(agent, guard);
 }
 
-/** То же для `https.Agent`: проверка до TCP-соединения, TLS не начинается. */
+/** The same for `https.Agent`: the check happens before the TCP connection, TLS does not start. */
 export function createGuardedHttpsAgent(options: GuardedAgentOptions<HttpsAgentOptions> = {}): HttpsAgent {
   const { guard, agent } = splitOptions(options);
   return new GuardedHttpsAgent(agent, guard);
 }
 
 /**
- * Пара агентов `http` и `https` с одной политикой. Клиенты с редиректами
- * (axios, got, follow-redirects) выбирают агент по протоколу ЦЕЛИ: защищён
- * только https — и редирект на `http://10.0.0.1/` уходит через глобальный
- * агент без защиты. Отдавайте клиенту оба.
+ * A pair of `http` and `https` agents with one policy. Clients with redirects
+ * (axios, got, follow-redirects) pick the agent by the protocol of the TARGET: if only
+ * https is guarded, a redirect to `http://10.0.0.1/` goes through the global
+ * agent without the guard. Give the client both.
  *
  * ```ts
  * const agents = createGuardedAgents();
