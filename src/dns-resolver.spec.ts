@@ -31,7 +31,7 @@ describe('the default resolver is c-ares (fake DNS on 127.0.0.1)', () => {
       'public.example': ['93.184.216.34', '2606:2800:220:1::1'],
       'v4only.example': ['93.184.216.35'],
       'rebind.example': ['93.184.216.34', '10.0.0.5'],
-      'xn--e1afmkfd.example': ['93.184.216.36'],
+      'xn--mxaaaheg2az3al.example': ['93.184.216.36'],
       'hung.example': 'silent',
     });
     saved = dns.getServers();
@@ -87,11 +87,11 @@ describe('the default resolver is c-ares (fake DNS on 127.0.0.1)', () => {
   });
 
   it('the name goes to DNS in its CHECKED form: lower case and punycode, not the raw string', async () => {
-    // An IDN label: Cyrillic capital letters PE, ER, I, EM, IE, ER (U+041F U+0420 U+0418 U+041C U+0415 U+0420).
-    const result = await call(guardedLookup, '\u041f\u0420\u0418\u041c\u0415\u0420.Example', {});
+    // An IDN label: the Greek word for "example" in capital letters (U+03A0 U+0391 U+03A1 U+0391 U+0394 U+0395 U+0399 U+0393 U+039C U+0391).
+    const result = await call(guardedLookup, '\u03a0\u0391\u03a1\u0391\u0394\u0395\u0399\u0393\u039c\u0391.Example', {});
 
     expect(result).toEqual({ error: null, address: '93.184.216.36' });
-    expect(new Set(server.questions.map(({ name }) => name))).toEqual(new Set(['xn--e1afmkfd.example']));
+    expect(new Set(server.questions.map(({ name }) => name))).toEqual(new Set(['xn--mxaaaheg2az3al.example']));
   });
 
   it('the timeout CANCELS the c-ares query (cancel), not only releases the caller', async () => {
@@ -153,9 +153,9 @@ describe('resolver: options', () => {
         callback(null, [{ address: '93.184.216.34', family: 4 }]);
       },
     });
-    // Same Cyrillic IDN label as above (U+041F U+0420 U+0418 U+041C U+0415 U+0420).
-    await call(lookup, 'Api.\u041f\u0420\u0418\u041c\u0415\u0420.Example.', {});
-    expect(names).toEqual(['api.xn--e1afmkfd.example.']);
+    // Same Greek IDN label as above.
+    await call(lookup, 'Api.\u03a0\u0391\u03a1\u0391\u0394\u0395\u0399\u0393\u039c\u0391.Example.', {});
+    expect(names).toEqual(['api.xn--mxaaaheg2az3al.example.']);
   });
 });
 

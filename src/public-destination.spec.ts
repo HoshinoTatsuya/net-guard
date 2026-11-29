@@ -67,7 +67,7 @@ const NON_PUBLIC_HOSTS = [
 const PUBLIC_HOSTS = [
   'example.com',
   'EXAMPLE.com.',
-  'xn--e1afmkfd.xn--p1ai',
+  'xn--mxaaaheg2az3al.xn--qxam',
   'my_host.example.com',
   'localhost.example.com',
   'a.example',
