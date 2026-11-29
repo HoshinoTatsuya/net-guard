@@ -5,6 +5,74 @@
 
 [Russian version](./README.ru.md) · [Changelog](./CHANGELOG.md)
 
+When your Node.js service fetches a URL a user gave it, a check on the URL string still lets `http://[::ffff:127.0.0.1]/`, a name that resolves to `10.0.0.5` or a redirect to `169.254.169.254` reach your internal network; net-guard checks the address at the moment the connection is opened, in every common client.
+
+## Install
+
+```sh
+npm install @hoshinotatsuya/net-guard
+# only if you use the undici connector, dispatcher or safe fetch with undici's own fetch:
+npm install undici
+```
+
+## Example
+
+```ts
+import { createGuardedDispatcher, createSafeFetch } from '@hoshinotatsuya/net-guard';
+import * as undici from 'undici';
+
+// Every connection is checked when it is opened: the first URL, each redirect, every DNS answer.
+const safeFetch = createSafeFetch({ dispatcher: createGuardedDispatcher(undici), fetch: undici.fetch });
+
+export async function fetchUserUrl(url: string): Promise<string> {
+  // Rejects http://0x7f.1/, http://[::ffff:127.0.0.1]/, a name that resolves to 10.0.0.5
+  // and a redirect to http://169.254.169.254/ before a connection to them is opened.
+  const response = await safeFetch(url);
+  return response.text();
+}
+```
+
+The same check is available for `node:http(s)` agents, axios, got, `node:http2` and HTTP proxies; see [Usage and API](#usage-and-api). How a refusal arrives (`BlockedDestinationError`, its `stage`) is shown in [undici and fetch](#undici-and-fetch).
+
+## Why not X?
+
+| Approach | What it checks | What is left open |
+|---|---|---|
+| A string check on the URL (`new URL(url).hostname` plus a regex or a list of private ranges) | the text of the host; WHATWG URL already turns `0x7f.1`, `2130706433` and `127.1` into `127.0.0.1` | a name such as `127.0.0.1.nip.io` stays a name and is resolved later by the client; `[::ffff:127.0.0.1]` becomes `[::ffff:7f00:1]`, which a `127.` pattern does not match; redirects are not seen (run `new URL('http://[::ffff:127.0.0.1]/').hostname` in Node to check) |
+| [`ip`](https://www.npmjs.com/package/ip) `isPublic` / [`private-ip`](https://github.com/frenchbread/private-ip) | an address string | no DNS and no redirects (string classifiers by design). The `ip` advisory [CVE-2024-29415](https://github.com/advisories/GHSA-2p57-rm9w-gvfp) lists `127.1`, `01200034567` and `::fFFf:127.0.0.1` as wrongly public in 2.0.1 and earlier, with no patched version listed; [CVE-2025-8020](https://github.com/advisories/GHSA-9h3q-32c7-r533): `private-ip` 3.0.2 and earlier does not include multicast `224.0.0.0/4` |
+| [`ipaddr.js`](https://github.com/whitequark/ipaddr.js) plus `dns.lookup`, then the request (check, then fetch) | the literal in every `inet_aton` form (ipaddr.js parses hex, octal and short forms) and the DNS answer you looked up | the client resolves the name again when it connects, and that answer can differ from the one you checked (DNS rebinding); every redirect needs the same check by hand. ipaddr.js is a good parser: the gap is in when the check runs, not in the parsing |
+| A `lookup` hook in `http.Agent` (`new Agent({ lookup })`) | every name, at connection time | Node connects address literals without calling `lookup`: our test shows `http://127.0.0.1/` getting status 200 through an agent whose only guard is a checking `lookup` ([`src/guarded-agent.spec.ts`](./src/guarded-agent.spec.ts), the "control" case) |
+| [`request-filtering-agent`](https://github.com/azu/request-filtering-agent) | the connected address after DNS, literals included, for each new connection of an `http(s).Agent`; IPv6 only inside `2000::/3`, an IPv6 address with an embedded IPv4 (mapped, NAT64, 6to4) refused even when that IPv4 is public | its README: Node's built-in `fetch` is not supported, because it does not take an `http.Agent` ([issue #23](https://github.com/azu/request-filtering-agent/issues/23)). It does better than net-guard where you need to let specific private addresses through: `allowPrivateIPAddress: true` plus a `filter` callback; net-guard's own rules can only narrow |
+| [`ssrf-req-filter`](https://github.com/y-mehta/ssrf-req-filter) | the resolved address, in `http(s)` agents for axios and node-fetch; both agents set, so a cross-protocol redirect stays filtered | its README: no check when a custom `lookup` is set (for example `cacheable-lookup` or axios `config.lookup`), because Node does not emit the socket `'lookup'` event for it; undici and `fetch` are not mentioned |
+| net-guard | the address at connection time in `http(s)` agents, the undici connector and dispatcher, a safe `fetch` that re-checks every redirect, `http2.connect` and `CONNECT` proxies | cannot open a range for a trusted internal host; the c-ares resolver (default) does not read `/etc/hosts`; axios and got are covered by config objects and are not tested against the real libraries; see [Guarantees and limits](#guarantees-and-limits) |
+
+The cells for other packages come from their READMEs and the linked advisories as of 2026-11-29, not from running them.
+
+## What it does
+
+- Decides whether a host, URL or address is public: every IPv4 form `inet_aton` accepts, IPv4-mapped and NAT64 IPv6, IPv6 zones, internal name zones, cloud metadata endpoints. [What counts as non-public](#what-counts-as-non-public)
+- Enforces the decision when the connection is opened: `http`/`https` agents and a guarded `lookup` for `node:http(s)`, axios and got. [Agents](#agents-for-nodehttps-axios-and-got)
+- An undici connector and dispatcher, and a safe `fetch` that re-checks every redirect and caps redirects, body size and total time. [undici and fetch](#undici-and-fetch)
+- `http2.connect` and HTTP `CONNECT` proxies that receive the already-checked address, so the proxy never resolves the name. [`lookup`, http2 and proxies](#lookup-http2-and-proxies)
+- DNS that does not starve the process: c-ares by default, or the system resolver behind a process-wide cap. [Resolver choice](#resolver-choice)
+- An `onBlocked` audit hook and per-stage counters. [Audit and metrics](#audit-and-metrics)
+- Fails closed: an unparseable address, a resolver failure or an empty DNS answer is a refusal. [Failure behavior](#failure-behavior)
+
+## Contents
+
+- [Background](#background)
+- [Requirements](#requirements)
+- [Checking a value before the request](#checking-a-value-before-the-request)
+- [What counts as non-public](#what-counts-as-non-public)
+- [Usage and API](#usage-and-api)
+- [Performance](#performance)
+- [Guarantees and limits](#guarantees-and-limits)
+- [Failure behavior](#failure-behavior)
+- [Compatibility](#compatibility)
+- [Testing and development](#testing-and-development)
+
+## Background
+
 **SSRF protection for Node.js.** When your service fetches a URL that a user, a webhook configuration or a crawled page gave it, the destination must be a *public* address — not your Redis, not an admin panel on the internal network, not the outgoing proxy and not the cloud metadata service at `169.254.169.254`.
 
 A hand-written check usually fails in one of these ways: it parses only canonical addresses (`0x7f.1`, `2130706433`, `0177.0.0.1`, `[::ffff:127.0.0.1]` all reach loopback through libcurl and Node), it checks the name but the client connects to a different DNS answer (DNS rebinding), it checks the first URL but not the redirect to `http://169.254.169.254/`, or it protects the `lookup` while address literals connect without one. This package decides publicity in one place and enforces it **at connection time** in every common client:
@@ -16,13 +84,9 @@ A hand-written check usually fails in one of these ways: it parses only canonica
 
 When in doubt it refuses: an unparseable address, a resolver failure, an empty DNS answer, an address outside the IPv6 global unicast space.
 
-## Install
+The package is stricter than a hand-written check on `node:net` `BlockList` that rejects only `localhost` by name form: names without a dot, internal zones and forms such as `0x7f.1` / `2130706433` are refused by form, not only after DNS. When you switch from such a check, run your end-to-end tests before rollout.
 
-```sh
-npm install @hoshinotatsuya/net-guard
-# only if you use the undici connector, dispatcher or safe fetch with undici's own fetch:
-npm install undici
-```
+## Requirements
 
 | Requirement | |
 |---|---|
@@ -31,7 +95,7 @@ npm install undici
 
 The package is CommonJS with type declarations; it loads from ESM too.
 
-## Quick start
+## Checking a value before the request
 
 ```ts
 import { get } from 'node:https';
@@ -55,6 +119,8 @@ export async function validateUserInput(url: string, host: string): Promise<void
 
 All snippets in this README are excerpts from [`examples/`](./examples), which `pnpm run typecheck` compiles against the package source; a test (`src/readme-examples.spec.ts`) fails if a snippet here stops matching them.
 
+Clients: `node:http(s)` — `createGuardedAgents`; undici and `fetch` — `createGuardedDispatcher` / `createGuardedConnect` / `createSafeFetch`; axios — `guardedAxiosConfig`; got — `guardedGotOptions`; `node:http2` — `createGuardedHttp2Connect`; behind an HTTP proxy — `createGuardedProxyAgents` or `proxy` on the undici connector.
+
 ## What counts as non-public
 
 | | Refused |
@@ -66,9 +132,9 @@ All snippets in this README are excerpts from [`examples/`](./examples), which `
 | ports and schemes | by default only ports 80 and 443 and schemes `http:`/`https:` (agents, connector, http2, proxy, safe fetch, URL checks) |
 | unix sockets | a `socketPath` in client options is refused |
 
-`CLOUD_METADATA_ENDPOINTS` lists the metadata services of AWS, GCP, Azure, Yandex Cloud, Alibaba, Oracle, DigitalOcean, Tencent and OpenStack (names, IPv4, IPv6); a test checks that the built-in policy closes every entry. All exported lists are frozen.
+`CLOUD_METADATA_ENDPOINTS` lists the metadata services of AWS, GCP, Azure, Yandex Cloud, Alibaba, Oracle, DigitalOcean, Tencent and OpenStack (names, IPv4, IPv6); a test checks that the built-in policy closes every entry. For that, Azure WireServer `168.63.129.16/32` (a public range) and the name `metadata.tencentyun.com` (a public zone, link-local inside the cloud) are in the built-in lists. All exported lists are frozen.
 
-**Your own rules** only narrow, never open: `extraBlockedSubnets` (CIDR, IPv4 and IPv6 mixed), `extraBlockedNameSuffixes` (zones; Unicode → punycode), `extraNat64Prefixes` (exactly `/96`). A typo (no prefix length, prefix longer than the address, `*.corp`, an empty zone, garbage after the prefix) throws instead of silently dropping the rule. These options are accepted by every function and factory below.
+**Your own rules** only narrow, never open: `extraBlockedSubnets` (CIDR, IPv4 and IPv6 mixed), `extraBlockedNameSuffixes` (zones; Unicode → punycode, `.Corp.Example.` → `corp.example`), `extraNat64Prefixes` (exactly `/96`). An IPv4 subnet also applies to the embedded IPv4 (`::ffff:a.b.c.d`, NAT64); an IPv6 subnet also applies to those prefixes themselves (`::ffff:0:0/96` closes every mapped address). A typo (no prefix length, prefix longer than the address, `*.corp`, an empty zone, garbage after the prefix) throws instead of silently dropping the rule. These options are accepted by every function and factory below.
 
 ## Usage and API
 
@@ -83,9 +149,13 @@ All snippets in this README are excerpts from [`examples/`](./examples), which `
 
 The reasons are human-readable texts (in English, e.g. `address 127.0.0.1 is not public`); for decisions compare with `null`.
 
+Host details: a bare IPv6 address never carries a port (`::1:443` is an address). A port outside 1–65535, an empty port (`[::1]:`) and garbage after the bracket are refused. A zone on a global IPv6 address is a non-standard form and is refused with its own reason.
+
 ### Agents for `node:http(s)`, axios and got
 
 `createGuardedHttpAgent(options?)`, `createGuardedHttpsAgent(options?)`, `createGuardedAgents(options?)` → `{ http, https }`. Options are the usual `http.Agent`/`https.Agent` options plus the guard options: policy, `allowedPorts` (default `[80, 443]`, or `'any'`), `resolver` (`'c-ares'` default or `'system'`), `resolve` (your own resolver), `lookupTimeoutMs`, `onBlocked`. Address literals are checked in `createConnection` (Node connects literals without `lookup`), names through the guarded `lookup`; a `lookup` in request options cannot replace it. A refusal is an `'error'` on the request with `BlockedDestinationError`; no socket is created. Use the **pair**: clients pick the agent by the target's protocol, and a redirect to `http://` would otherwise leave through the global agent.
+
+Why an agent and not only `new http.Agent({ lookup: guardedLookup })`: for `http://169.254.169.254/` and `http://127.0.0.1/` `net` connects without calling `lookup`, and the request goes out (checked against a server on 127.0.0.1: status 200 and one connection). For undici the same holds: `connect.lookup: guardedLookup` alone lets a literal and a redirect to a literal through — use `createGuardedConnect(buildConnector)`.
 
 ```ts
 // axios.create(axiosConfig): guarded agents, proxy: false, redirect, size and time limits.
@@ -136,7 +206,7 @@ export async function download(url: string): Promise<string | null> {
 
 - `guardedLookup` / `createGuardedLookup(options?)` — the `dns.lookup` shape (callback, `all`, `family`, `hints`, `order`): resolves the name to **all** addresses and fails with `BlockedDestinationError` if any is non-public, so the client connects exactly to the checked answer. Alone it does not protect against address literals — prefer the agents and the connector.
 - `createGuardedHttp2Connect(options?)` → an `http2.connect` replacement (`node:http2` bypasses `http(s)` agents). A forbidden host form, literal or port throws from the call; a name resolving to an internal address emits `'error'` on the session.
-- `createGuardedProxyAgents({ proxy, proxyConnectTimeoutMs = 10 000, ...agentOptions })` → `{ http, https }` for `node:http(s)`, axios, got; for undici pass `proxy` to the connector or dispatcher. With an ordinary proxy the client connects to the **proxy**, and nobody checks the target. Here the target is checked as usual and the proxy receives `CONNECT <checked address literal>:<port>` — it never resolves the name, so DNS rebinding between check and connection is closed; TLS to the target runs inside the tunnel with SNI. Plain HTTP also goes through a tunnel (`CONNECT address:80`). A failed tunnel is `ERR_NET_GUARD_PROXY_TUNNEL_FAILED`.
+- `createGuardedProxyAgents({ proxy, proxyConnectTimeoutMs = 10 000, ...agentOptions })` → `{ http, https }` for `node:http(s)`, axios, got; for undici pass `proxy` to the connector or dispatcher. With an ordinary proxy the client connects to the **proxy**, and nobody checks the target. Here the target is checked as usual and the proxy receives `CONNECT <checked address literal>:<port>` — it never resolves the name, so DNS rebinding between check and connection is closed; TLS to the target runs inside the tunnel with SNI. Proxy credentials go in the URL (`http://user:pass@proxy:3128`). Plain HTTP also goes through a tunnel (`CONNECT address:80`); a proxy that allows `CONNECT` only to 443 refuses it, and that is `ERR_NET_GUARD_PROXY_TUNNEL_FAILED`, not a bypass.
 
 ```ts
 // node:http2 bypasses http(s) agents: use the guarded connect.
@@ -147,6 +217,10 @@ export const openSession = (authority: string) => connect(authority);
 export const proxied = createGuardedProxyAgents({ proxy: 'http://proxy.example:3128', ...policy });
 ```
 
+### Ports and schemes
+
+`allowedPorts` (default `[80, 443]`, `'any'` to skip the check) applies to the agents, the undici connector, http2, the proxy, the safe fetch and `nonPublicUrlReason`; `allowedSchemes` (default `http:`/`https:`) applies to the URL checks. SSRF to an internal port of a public address (Redis on :6379, a panel on :8080) is the same class as an internal address. An empty list is an exception, not "no restriction".
+
 ### Resolver choice
 
 | `resolver` | How | When |
@@ -155,7 +229,23 @@ export const proxied = createGuardedProxyAgents({ proxy: 'http://proxy.example:3
 | `'system'` | `getaddrinfo` in the libuv pool, behind a process-wide cap one below the pool's slow-work quota (`UV_THREADPOOL_SIZE` 4 → 1, 8 → 3), so at least one thread is always left to the rest of the process. Excess lookups wait in the package's queue (not in the pool) until `lookupTimeoutMs`; more than 1024 waiting → `ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY` | names from `/etc/hosts`, nsswitch, mDNS or resolv.conf `search` domains — **c-ares reads none of them** |
 | `resolve` option | your function | your own DNS, tests without network |
 
-Why it matters: a timeout around `dns.lookup` releases the *caller* but not the thread — `getaddrinfo` keeps running for seconds, and libuv gives it at most half the pool. Measured in a container with an unresponsive DNS server: two hung lookups delayed the process's own `dns.lookup('localhost')` (database driver, Redis client) by **8.8 s**, four by **18.8 s**; with c-ares the delay stayed at 11–12 ms. The cap's counter is shared by all copies of the package in one process (a key in `globalThis`).
+Why it matters: a timeout around `dns.lookup` releases the *caller* but not the thread — `getaddrinfo` keeps running for seconds, and libuv gives it at most half the pool. The same queue serves name resolution for the whole process: the database driver, Redis, the cloud client. File I/O and `crypto` are not affected (they have their own quota).
+
+Measured on Linux (`node:24-bookworm-slim`, a container without network, DNS is an unresponsive server on 127.0.0.1), `lookupTimeoutMs: 1000`, then `dns.lookup('localhost')` in the same process:
+
+| hung lookups through net-guard | 0.5.0 | 0.6.0, c-ares (default) | 0.6.0, `resolver: 'system'` |
+|---|---|---|---|
+| 0 | 15 ms | 12 ms | 10 ms |
+| 1 | 7 ms | 12 ms | 7 ms |
+| 2 | **8 821 ms** | 11 ms | 7 ms (the second one refused with `BUSY` in 6 ms) |
+| 4 | **18 838 ms** | 11 ms | 6 ms (three refused with `BUSY`) |
+
+In 0.5.0 the package returned `ETIMEOUT` after about 1 s at every point, so the timeout made the problem look solved. Reproduce with `pnpm build && sh scripts/bench-dns-docker.sh [dist of an older version]` (needs docker; exit code 1 means the process's DNS was delayed at least at one point; red on 0.5.0 for that reason). Since 0.7.0 `resolver: 'system'` makes excess lookups wait in the package's queue instead of refusing them at once.
+
+- c-ares: one resolver per lookup (a c-ares cancel drops all queries of the resolver); finished ones are reused.
+- `resolver: 'system'`: a slot is released on the **real** `getaddrinfo` answer, not on the timeout. The cap's counter is shared by all copies of the package in one process (a key in `globalThis`).
+- `nonPublicResolvedReason` uses c-ares by default too (`resolver` in options); a `lookup` you pass as the second argument cannot be cancelled — the timeout only releases it.
+- `netGuardStats().systemLookups` → `{ inFlight, limit, waiting, refused }`: how many `getaddrinfo` calls are in the pool now (including those whose caller already left), how many wait for a slot, how many were refused.
 
 ### Audit and metrics
 
@@ -175,6 +265,20 @@ const policy = {
 - `BlockedDestinationError` — `code` `ERR_NET_GUARD_BLOCKED_DESTINATION`, `hostname`, `reason`, `address` (the non-public DNS answer, if any), `stage` (`BLOCK_STAGE`: `host`, `address`, `empty-answer`, `port`, `scheme`, `socket-path`). Compatible with `NodeJS.ErrnoException`, so sockets and HTTP clients pass it to `'error'` as is.
 - Constants: `NET_GUARD_ERROR_CODE`, `NET_GUARD_DEFAULTS` (`lookupTimeoutMs` 10 000, `allowedPorts` `[80, 443]`, `allowedSchemes`, `maxRedirects` 5, `maxResponseBytes` 10 MiB, `fetchTimeoutMs` 30 000), `DNS_RESOLVER`, `BLOCK_STAGE`, the lists above.
 
+## Performance
+
+Measured with `bench/capacity.cjs` (`pnpm build && node bench/capacity.cjs`; no network needed, the resolver is a stub), Node 24 on a laptop, one core:
+
+| check | built-in policy | with extra subnets and zones |
+|---|---|---|
+| `isBlockedIp` | 0.9 M/s (1.1 µs) | 0.42 M/s (2.4 µs) |
+| `nonPublicHostReason` | 1.7 M/s (0.6 µs) | 0.45 M/s (2.2 µs) |
+| `nonPublicResolvedReason`, 3 addresses | 3.1 µs | 3.8 µs |
+| `createGuardedLookup` on top of the resolver | — | +1.5 µs over the resolver (14.1 vs 12.6) |
+
+- An agent pays for the check only on a **new** connection (keep-alive reuses a checked one): microseconds against milliseconds of DNS and TCP.
+- Functions called without a prebuilt object compile options on every call: with extra lists a call is 2–4× slower. This is deliberate (a cache keyed by the options object would not see a change to an array after the first call) and matters only on a hot path with hundreds of thousands of checks per second — there, create `createGuardedLookup` or the agents once.
+
 ## Guarantees and limits
 
 - **Checked at connection time:** with the agents, the connector, the dispatcher and http2 the client connects only to an address the guard approved, for every new connection (keep-alive reuses an already checked one). The cost is microseconds per new connection (`isBlockedIp` ≈ 1.1 µs, `nonPublicHostReason` ≈ 0.6 µs on a laptop core, more with extra rules) — nothing next to DNS and TCP.
@@ -182,6 +286,7 @@ const policy = {
 - **Verified against real servers on loopback:** `http.Agent`, undici 7 and 8 (connector, dispatcher, fetch), a real `CONNECT` proxy (exactly one `CONNECT 93.184.216.34:80` per allowed target, none for refused ones), an h2c server (zero TCP connections per refusal). An SSRF bypass battery (decimal/octal/hex, mapped and compatible IPv6, NAT64, 6to4, Teredo, `localhost.`, percent-encoding and full-width digits, metadata services, rebinding, mixed DNS answers, unavailable DNS) ran in a network-less container through the agent, safe fetch, axios and http2 on Node 24 and 26: no request reached the loopback server.
 - **Not verified:** real axios and got (only the shape of the configs and that the agents are guarded — they are not dependencies of the package), an external corporate proxy.
 - **c-ares does not read `/etc/hosts`, nsswitch, mDNS or `search` domains:** choose `resolver: 'system'` or your own `resolve` if you rely on them.
+- **No allow rules:** your own rules only narrow the built-in policy; a trusted internal host cannot be let through.
 - **Functions called without a prebuilt object compile options on every call** (2–4× slower with extra rules); on a hot path create the lookup or agents once.
 - **Messages:** refusal reasons and error messages are in English. Codes (`code`, `stage`), constants and the `null`/non-`null` contract are stable; do not parse the texts.
 
@@ -216,7 +321,7 @@ pnpm run build
 pnpm run bench:dns       # optional: the DNS starvation measurement, needs docker
 ```
 
-`pnpm test` runs the suite through `jest-groups` (groups of at most 300 tests, at most 2 workers, one group after another) and fails if any test was skipped. Everything runs on loopback: HTTP, h2c and `CONNECT` servers, a fake DNS server for c-ares, a differential check of the IPv6 parser against `net.isIPv6`/`BlockList` (20 000 seeded cases) and of `isBlockedIp` against `node:net` `BlockList` (40 000 random addresses plus every subnet boundary). Benchmarks are in [`bench/`](./bench) (`pnpm build && node bench/capacity.cjs`).
+`pnpm test` runs the suite through `jest-groups` (groups of at most 300 tests, at most 2 workers, one group after another) and fails if any test was skipped. Everything runs on loopback: HTTP, h2c and `CONNECT` servers, a fake DNS server for c-ares, a differential check of the IPv6 parser against `net.isIPv6`/`BlockList` (20 000 seeded cases) and of `isBlockedIp` against `node:net` `BlockList` (40 000 random addresses plus every subnet boundary), and a corpus of host forms (measured with libcurl: `2130706433`, `0x7f.1`, `0177.0.0.1`, `[::ffff:127.0.0.1]` deliver a request to loopback). Every change was checked by mutation, counted by failed tests; details per version are in the [CHANGELOG](./CHANGELOG.md). Benchmarks are in [`bench/`](./bench) (`pnpm build && node bench/capacity.cjs`).
 
 ## License
 

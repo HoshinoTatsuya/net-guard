@@ -10,6 +10,9 @@ minor version may break the API (each such version has a **Migration** section).
 ### Changed (breaking)
 - All messages, log lines, error texts, refusal reasons, comments and test names are now in English (for example `address 127.0.0.1 is not public` instead of the former Russian text). This is breaking for anyone matching message text; codes (`code`, `stage`), constants and the `null`/non-`null` contract are unchanged, so match those instead.
 
+### Documentation
+- README first screen: the problem in one sentence, install, a 12-line example (`examples/safe-fetch.ts`, type-checked like the others), a "Why not X?" table comparing string checks, `ip` / `private-ip`, check-then-fetch with `ipaddr.js`, a `lookup`-only agent, `request-filtering-agent` and `ssrf-req-filter` (each cell sourced from their README, a linked advisory or this repo's tests), and a short list of what the package does. The reference material follows below with a contents list; the Russian-only details (DNS starvation table, capacity table, metadata catalog notes) are now in the English README too, and `README.ru.md` mirrors `README.md`.
+
 ## [0.7.2] - 2026-11-21
 
 First public release as `@hoshinotatsuya/net-guard`, MIT; documentation in English and Russian; no functional changes.
