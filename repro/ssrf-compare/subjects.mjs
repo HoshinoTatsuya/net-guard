@@ -1,6 +1,9 @@
 // The subjects: each package is used the way its README shows, with axios as the HTTP client
-// (axios follows redirects and reads HTTP_PROXY, like most code that fetches user URLs).
+// (axios follows redirects and reads HTTP_PROXY, like most code that fetches user URLs). net-guard runs
+// twice: with axios (`guardedAxiosConfig`) and as the first-screen example of its README
+// (`createSafeFetch` with the guarded undici dispatcher), which uses no axios.
 // `thirdParty: true` marks a package from npm; those run the vectors with scope 'all' (vectors.mjs).
+// `netGuard: true` marks the net-guard subjects: the run fails if one of them lets a vector through.
 
 import { lookup as dnsLookup, promises as dnsPromises } from 'node:dns';
 import { readFileSync } from 'node:fs';
@@ -15,10 +18,17 @@ import ipaddr from 'ipaddr.js';
 import isPrivateIp from 'private-ip';
 import { RequestFilteringHttpAgent, RequestFilteringHttpsAgent } from 'request-filtering-agent';
 import ssrfFilter from 'ssrf-req-filter';
+import * as undici from 'undici';
 
 const require = createRequire(import.meta.url);
 // net-guard from this repository's build (repro/run.sh builds it first), not from npm.
 const netGuard = require('../../dist/index.js');
+
+// The README's first-screen example (examples/safe-fetch.ts): the safe fetch over the guarded dispatcher.
+const safeFetch = netGuard.createSafeFetch({
+  dispatcher: netGuard.createGuardedDispatcher(undici),
+  fetch: undici.fetch,
+});
 
 // Read from the installed files: some packages do not export ./package.json.
 const versionOf = (name) =>
@@ -187,10 +197,27 @@ export const SUBJECTS = [
   {
     id: 'net-guard',
     thirdParty: false,
-    title: '**net-guard**',
+    netGuard: true,
+    title: '**net-guard** (axios)',
     version: require('../../package.json').version,
     usage: '`axios.create(guardedAxiosConfig()).get(url)`',
     request: (url) => axios.create(netGuard.guardedAxiosConfig()).get(url),
+    isRefusal: (error) => someInChain(error, (e) => e instanceof netGuard.BlockedDestinationError),
+  },
+  {
+    id: 'net-guard-fetch',
+    thirdParty: false,
+    netGuard: true,
+    title: '**net-guard** (safe fetch)',
+    version: `${require('../../package.json').version}, undici ${versionOf('undici')}`,
+    usage:
+      '`createSafeFetch({ dispatcher: createGuardedDispatcher(undici), fetch: undici.fetch })(url)` (the README example, no axios)',
+    request: async (url) => {
+      const response = await safeFetch(url);
+      // Read the body so that the connection is released, as the README example does with `text()`.
+      await response.arrayBuffer();
+      return { status: response.status };
+    },
     isRefusal: (error) => someInChain(error, (e) => e instanceof netGuard.BlockedDestinationError),
   },
 ];

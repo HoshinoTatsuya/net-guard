@@ -8,11 +8,12 @@ export function resolveWithin(
 ): Promise<ReadonlyArray<{ readonly address: string }>> {
   return new Promise((done, reject) => {
     let settled = false;
-    let cancel: (() => void) | undefined;
+    let cancel: Exclude<ReturnType<ResolveAllAddresses>, void> | undefined;
     const timer = setTimeout(() => {
       settled = true;
-      cancel?.();
-      reject(new Error(`resolver did not answer within ${timeoutMs} ms`));
+      // A cancel may name the real cause (a system lookup that never got a slot).
+      const cause = cancel?.();
+      reject(cause instanceof Error ? cause : new Error(`resolver did not answer within ${timeoutMs} ms`));
     }, timeoutMs);
     try {
       cancel =

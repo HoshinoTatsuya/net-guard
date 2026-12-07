@@ -6,8 +6,8 @@ export const NET_GUARD_ERROR_CODE = {
   blockedDestination: 'ERR_NET_GUARD_BLOCKED_DESTINATION',
   /**
    * The system resolver (`getaddrinfo`) is busy: there are already as many concurrent lookups
-   * as the package gives them from the libuv thread pool, AND the queue of slot waiters is full.
-   * Beyond the ceiling a lookup first waits for a slot (not in the libuv pool) until its timeout.
+   * as the package gives them from the libuv thread pool, AND either the queue of slot waiters is
+   * full (immediately) or the lookup waited in that queue until its timeout and never started.
    */
   systemLookupBusy: 'ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY',
   /** Safe fetch: the response body is longer than the `maxResponseBytes` ceiling. */

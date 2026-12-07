@@ -1,7 +1,8 @@
 #!/bin/sh
 # Measurement "hung DNS and the libuv thread pool" on Linux (base: node:24-bookworm-slim).
-# Container without network (--network none): DNS is a server that never answers on 127.0.0.1:53
-# inside the container, not a single packet leaves. Requires a build: pnpm build.
+# Container without network (--network none): DNS is a server on 127.0.0.1:53 inside the container
+# that never answers, except for the one legitimate name of the neighbour rows (good.example); not a
+# single packet leaves. Requires a build: pnpm build.
 #
 #   sh scripts/bench-dns-docker.sh [dist-dir-of-previous-version]
 #

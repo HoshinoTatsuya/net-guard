@@ -12,6 +12,8 @@ import { DEFAULT_PORT } from './constants/default-port.constant';
 import { IP_ADDRESS_SYNTAX } from './constants/ip-address-syntax.constant';
 import { PROXY_TUNNEL } from './constants/proxy-tunnel.constant';
 import { TIMER } from './constants/timer.constant';
+import { refuseNodeProxyConfig } from './refuse-node-proxy-config';
+import { refuseNodeProxyOptions } from './refuse-node-proxy-options';
 import { requireInteger } from './require-integer';
 import { splitGuardOptions } from './split-guard-options';
 import type { GuardedProxyAgentOptions } from './types/guarded-proxy-options.type';
@@ -37,6 +39,8 @@ export function createGuardedProxyAgents(options: GuardedProxyAgentOptions): {
   readonly http: HttpAgent;
   readonly https: HttpsAgent;
 } {
+  // Node's own proxy (`proxyEnv`) on top of the tunnel would send the request to a second proxy unchecked.
+  refuseNodeProxyOptions('createGuardedProxyAgents', options);
   const { proxy, proxyConnectTimeoutMs, ...rest } = options;
   const proxyUrl = compileProxyUrl(proxy);
   const timeoutMs = requireInteger(
@@ -114,5 +118,8 @@ export function createGuardedProxyAgents(options: GuardedProxyAgentOptions): {
       return tunnel(connectOptions, callback, true);
     }
   }
-  return { http: new ProxyHttpAgent(agentOptions), https: new ProxyHttpsAgent(agentOptions) };
+  const agents = { http: new ProxyHttpAgent(agentOptions), https: new ProxyHttpsAgent(agentOptions) };
+  refuseNodeProxyConfig('createGuardedProxyAgents', agents.http);
+  refuseNodeProxyConfig('createGuardedProxyAgents', agents.https);
+  return agents;
 }

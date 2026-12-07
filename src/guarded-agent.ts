@@ -7,11 +7,17 @@ import type { Duplex } from 'node:stream';
 import { createConnectionGuard } from './connection-guard';
 import type { ConnectionGuardOptions } from './connection-guard-options';
 import { DEFAULT_PORT } from './constants/default-port.constant';
+import { refuseNodeProxyConfig } from './refuse-node-proxy-config';
+import { refuseNodeProxyOptions } from './refuse-node-proxy-options';
 import { splitGuardOptions } from './split-guard-options';
 import type { ConnectionGuard } from './types/connection-guard.type';
 
-/** Agent settings: the usual `http(s).Agent` settings (except `lookup`, which is our own) and the guard. */
-export type GuardedAgentOptions<T extends HttpAgentOptions> = Omit<T, 'lookup'> & ConnectionGuardOptions;
+/**
+ * Agent settings: the usual `http(s).Agent` settings (except `lookup`, which is our own, and
+ * `proxyEnv`, with which Node would hand the target to a proxy unchecked) and the guard.
+ */
+export type GuardedAgentOptions<T extends HttpAgentOptions> = Omit<T, 'lookup' | 'proxyEnv'> &
+  ConnectionGuardOptions;
 
 type ConnectCallback = (err: Error | null, stream: Duplex) => void;
 type Connect = (options: ClientRequestArgs, callback?: ConnectCallback) => Duplex;
@@ -50,10 +56,16 @@ function guardedConnect(
   return undefined as unknown as Duplex;
 }
 
-/** Splits the settings into the guard and the agent settings; the agent's `lookup` is the guarded one. */
+/**
+ * Splits the settings into the guard and the agent settings; the agent's `lookup` is the guarded one.
+ * Node's own proxy settings (`proxyEnv`) are an exception: with them the request goes to a proxy
+ * with the target as a string, and neither `createConnection` nor `lookup` would see the target.
+ */
 function splitOptions<T extends HttpAgentOptions>(
+  factory: string,
   options: GuardedAgentOptions<T>,
 ): { guard: ConnectionGuard; agent: T } {
+  refuseNodeProxyOptions(factory, options);
   const { guard: guardOptions, rest } = splitGuardOptions(options);
   // A typo in the settings is an exception when the agent is created.
   const guard = createConnectionGuard(guardOptions);
@@ -64,8 +76,9 @@ function splitOptions<T extends HttpAgentOptions>(
 class GuardedHttpAgent extends HttpAgent {
   readonly #guard: ConnectionGuard;
 
-  constructor(options: HttpAgentOptions, guard: ConnectionGuard) {
+  constructor(options: HttpAgentOptions, guard: ConnectionGuard, factory: string) {
     super(options);
+    refuseNodeProxyConfig(factory, this);
     this.#guard = guard;
   }
 
@@ -79,8 +92,9 @@ class GuardedHttpAgent extends HttpAgent {
 class GuardedHttpsAgent extends HttpsAgent {
   readonly #guard: ConnectionGuard;
 
-  constructor(options: HttpsAgentOptions, guard: ConnectionGuard) {
+  constructor(options: HttpsAgentOptions, guard: ConnectionGuard, factory: string) {
     super(options);
+    refuseNodeProxyConfig(factory, this);
     this.#guard = guard;
   }
 
@@ -97,7 +111,8 @@ class GuardedHttpsAgent extends HttpsAgent {
  * literal (`http://169.254.169.254/`, `http://127.0.0.1/`) `net` connects
  * WITHOUT `lookup`. Here the literal and the port are checked in `createConnection`, a name
  * through the guarded lookup (DNS rebinding is closed by the same DNS answer),
- * `socketPath` is a rejection.
+ * `socketPath` is a rejection. Node's own proxy setting `proxyEnv` is an exception at creation:
+ * for a proxy use `createGuardedProxyAgents`.
  *
  * ```ts
  * const agent = createGuardedHttpAgent({ keepAlive: true });
@@ -105,14 +120,16 @@ class GuardedHttpsAgent extends HttpsAgent {
  * ```
  */
 export function createGuardedHttpAgent(options: GuardedAgentOptions<HttpAgentOptions> = {}): HttpAgent {
-  const { guard, agent } = splitOptions(options);
-  return new GuardedHttpAgent(agent, guard);
+  const factory = 'createGuardedHttpAgent';
+  const { guard, agent } = splitOptions(factory, options);
+  return new GuardedHttpAgent(agent, guard, factory);
 }
 
 /** The same for `https.Agent`: the check happens before the TCP connection, TLS does not start. */
 export function createGuardedHttpsAgent(options: GuardedAgentOptions<HttpsAgentOptions> = {}): HttpsAgent {
-  const { guard, agent } = splitOptions(options);
-  return new GuardedHttpsAgent(agent, guard);
+  const factory = 'createGuardedHttpsAgent';
+  const { guard, agent } = splitOptions(factory, options);
+  return new GuardedHttpsAgent(agent, guard, factory);
 }
 
 /**

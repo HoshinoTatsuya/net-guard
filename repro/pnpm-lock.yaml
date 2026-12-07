@@ -29,6 +29,9 @@ importers:
       ssrf-req-filter:
         specifier: 1.1.1
         version: 1.1.1
+      undici:
+        specifier: 7.10.0
+        version: 7.10.0
 
 packages:
 
@@ -187,6 +190,10 @@ packages:
   ssrf-req-filter@1.1.1:
     resolution: {integrity: sha512-z0duj5tuvr5YetayhTdQWHf5gEncHvY6nL1HoqiFaF0gfK8Gc3VpTlxvAf4DaOVwcoczfqsL97H5TJRfYFtEYg==}
 
+  undici@7.10.0:
+    resolution: {integrity: sha512-u5otvFBOBZvmdjWLVW+5DAc9Nkq8f24g0O9oY7qw2JVIF1VocIFoyz9JFkuVOS2j41AufeO0xnlweJ2RLT8nGw==}
+    engines: {node: '>=20.18.1'}
+
 snapshots:
 
   '@chainsafe/is-ip@2.1.0': {}
@@ -332,3 +339,5 @@ snapshots:
   ssrf-req-filter@1.1.1:
     dependencies:
       ipaddr.js: 2.5.0
+
+  undici@7.10.0: {}

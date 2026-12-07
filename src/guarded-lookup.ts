@@ -140,17 +140,20 @@ export function createGuardedLookup(options: GuardedLookupOptions = {}): Guarded
     const name = classified.hostname;
 
     let settled = false;
-    let cancel: (() => void) | undefined;
+    let cancel: Exclude<ReturnType<ResolveAllAddresses>, void> | undefined;
     const timer = setTimeout(() => {
       settled = true;
       // A cancellable resolver (c-ares) removes the query; getaddrinfo does not, its thread holds the ceiling.
-      cancel?.();
+      // A cancel may name the real cause (a system lookup that never got a slot): that error, not ETIMEOUT.
+      const cause = cancel?.();
       fail(
         callback,
-        Object.assign(new Error(`resolver did not answer within ${timeoutMs} ms: ${hostname}`), {
-          code: LOOKUP_TIMEOUT_CODE,
-          hostname,
-        }),
+        cause instanceof Error
+          ? cause
+          : Object.assign(new Error(`resolver did not answer within ${timeoutMs} ms: ${hostname}`), {
+              code: LOOKUP_TIMEOUT_CODE,
+              hostname,
+            }),
       );
     }, timeoutMs);
     // The timer does not hold the process: a late resolver answer is simply discarded.

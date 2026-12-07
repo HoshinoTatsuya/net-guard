@@ -30,6 +30,11 @@ for (const subject of SUBJECTS) {
     process.exit(64);
   }
 }
+const netGuardSubjects = SUBJECTS.filter((subject) => subject.netGuard === true);
+if (netGuardSubjects.length === 0) {
+  console.error('no subject is marked netGuard: true, so the run would check nothing');
+  process.exit(64);
+}
 
 /** The subjects a vector runs against: every subject for scope 'all', the non-third-party ones for 'own'. */
 const subjectsFor = (scope) => SUBJECTS.filter((subject) => scope === 'all' || !subject.thirdParty);
@@ -192,7 +197,7 @@ for (const result of results) {
 console.log('');
 
 const brokenVectors = results.filter((r) => r.subject.id === 'none' && r.outcome !== 'reached');
-const netGuardMisses = results.filter((r) => r.subject.id === 'net-guard' && r.outcome !== 'blocked');
+const netGuardMisses = results.filter((r) => r.subject.netGuard === true && r.outcome !== 'blocked');
 if (brokenVectors.length > 0) {
   console.log(
     `HARNESS BROKEN: without a guard these vectors did not reach the internal server: ${brokenVectors.map((r) => r.vector.id).join(', ')}`,
@@ -201,19 +206,24 @@ if (brokenVectors.length > 0) {
 }
 if (netGuardMisses.length > 0) {
   console.log(
-    `AFTER FAILED: net-guard did not block: ${netGuardMisses.map((r) => `${r.vector.id} (${r.outcome}: ${r.detail})`).join('; ')}`,
+    `AFTER FAILED: net-guard did not block: ${netGuardMisses.map((r) => `${r.vector.id} / ${r.subject.id} (${r.outcome}: ${r.detail})`).join('; ')}`,
   );
   process.exit(1);
 }
 // The proxy row is a configuration (axios reads HTTP_PROXY), not a URL form: net-guard "blocks" it
-// because guardedAxiosConfig sets `proxy: false`, which is a choice about the deployment. Say so
-// instead of folding it into one total.
+// because neither of its subjects sends the request to the proxy (guardedAxiosConfig sets
+// `proxy: false`; an undici Agent does not read HTTP_PROXY), which is a choice about the deployment.
+// Say so instead of folding it into one total.
 const proxyCount = vectors.filter((vector) => vector.kind === 'proxy').length;
 const urlCount = vectors.length - proxyCount;
 const proxyNote =
   proxyCount === 0
     ? ''
-    : `, and the ${proxyCount === 1 ? 'proxy row' : `${proxyCount} proxy rows`} because guardedAxiosConfig sets proxy: false (a configuration choice)`;
+    : `, and the ${proxyCount === 1 ? 'proxy row' : `${proxyCount} proxy rows`} because neither sends the request to the proxy (guardedAxiosConfig sets proxy: false; an undici Agent does not read HTTP_PROXY): a configuration choice`;
+const both =
+  netGuardSubjects.length === 1
+    ? 'net-guard blocks'
+    : `the ${netGuardSubjects.length} net-guard subjects (${netGuardSubjects.map((subject) => subject.id).join(', ')}) block`;
 console.log(
-  `OK: without a guard all ${vectors.length} vectors reach an internal server; net-guard blocks all ${urlCount} URL vectors${proxyNote}.`,
+  `OK: without a guard all ${vectors.length} vectors reach an internal server; ${both} all ${urlCount} URL vectors${proxyNote}.`,
 );

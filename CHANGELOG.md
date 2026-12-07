@@ -5,6 +5,34 @@ All notable changes to this package are documented here. The format follows
 [semantic versioning](https://semver.org/) with the pre-1.0 convention that a
 minor version may break the API (each such version has a **Migration** section).
 
+## [0.10.0] - 2026-12-08
+
+### Fixed
+- **Node's agent proxy setting no longer bypasses the guard.** `createGuardedHttpAgent`, `createGuardedHttpsAgent`, `createGuardedAgents` and `createGuardedProxyAgents` passed every `http.Agent` option except `lookup` to Node, including `proxyEnv` (Node 24.5+). With it, Node sends the request to the proxy with the target as a string: the guard checked the target's literal form, but a name was never resolved by the guarded `lookup`, so a name resolving to `127.0.0.1` reached the proxy and got `HTTP 200`. These factories now throw when `proxyEnv` is set, naming `createGuardedProxyAgents` as the way to use a proxy; a second check refuses an agent on which Node has configured a proxy by any setting (the `kProxyConfig` symbol), so a proxy setting a later Node adds is caught too. `proxyEnv` is also removed from the option types.
+
+### Changed (breaking)
+- `resolver: 'system'`: a lookup that waited in the package's queue until `lookupTimeoutMs` and never got a `getaddrinfo` slot now fails with `ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY` and a message that says it never started, how long it waited and how many lookups hold the cap, instead of `ETIMEOUT` ("resolver did not answer"), which blamed the DNS of a name that was never asked. A lookup that did reach `getaddrinfo` still fails with `ETIMEOUT`. `nonPublicResolvedReason` gives the same text in its reason.
+- `ResolveAllAddresses`: the cancel function a resolver returns may return an `Error`; the guarded lookup and `nonPublicResolvedReason` use it instead of the generic timeout error. A cancel that returns nothing works as before.
+
+### Migration
+- Code that passes `proxyEnv` to a net-guard agent gets an exception at creation: use `createGuardedProxyAgents({ proxy })`, which checks the target and sends `CONNECT` to the checked address.
+- Code that matches `ETIMEOUT` to detect a slow system resolver should also match `ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY` (`NET_GUARD_ERROR_CODE.systemLookupBusy`).
+
+### Documentation
+- "Why not X?": a table of other packages for the same job that the harness does not run (`guarded-fetch`, `@atproto-labs/fetch-node`, `ssrf-guard`, `@microsoft/antissrf`, Aikido Zen, Smokescreen and network rules), with what each covers and where it is ahead of net-guard, from their READMEs and npm metadata.
+- "Resolver choice" and "Guarantees and limits": `resolver: 'system'` serialises net-guard's own lookups; one name whose DNS never answers delays every other guarded lookup until `getaddrinfo` gives up, with a measurement (the `neighbour` rows). Use it only for names you control, or raise `UV_THREADPOOL_SIZE`.
+- "Guarantees and limits": no allow rules (and which packages have them), custom credential headers cross origins unless listed in `sensitiveHeaders`, the agents refuse `proxyEnv`, and the package's maturity.
+- "Performance": c-ares sends its queries to the servers in `resolv.conf`, bypassing nscd; a caching stub still caches them (previously "past the `getaddrinfo` cache").
+- `SECURITY.md`: how to report a vulnerability privately; README links it.
+
+### Development
+- `repro/ssrf-compare`: net-guard runs twice, with axios (`guardedAxiosConfig`) and as the README example (`createSafeFetch` over the guarded undici dispatcher, undici 7.10.0 pinned in `repro/package.json`); the run fails if either lets a vector through, and refuses to run without a net-guard subject (exit code 64). The last line says why the proxy row is blocked for both.
+- `bench/dns-threadpool.cjs`: `neighbour` rows, a legitimate name looked up through the same guarded lookup while a silent name is pending and after its caller timed out; `--assert` fails if the c-ares neighbour lookups do not answer. `bench/dns-blackhole.cjs` answers that one name.
+
+### Tests
+- `src/node-proxy-options.spec.ts`: each line of the `proxyEnv` refusal on its own (the option list, the configured-proxy symbol), the four factories, `proxyEnv: undefined` accepted, and a canary that a plain `http.Agent` with `proxyEnv` carries the symbol exactly on the Node versions that support it. Mutations, counted by failed tests: the option list emptied, 5 failed (the factories still threw through the second line, with its own message); the symbol check disabled, 1 failed; both, 6 failed.
+- `src/dns-resolver.spec.ts`: a queued system lookup that times out fails with the busy code and its message while the one in flight stays `ETIMEOUT`; `nonPublicResolvedReason` gives the same reason. Mutations: the queue's cancel returns nothing, 3 failed; the guarded lookup ignores the cancel's error, 2 failed; `resolveWithin` ignores it, 1 failed.
+
 ## [0.9.2] - 2026-12-07
 
 No changes to the code or the API; documentation, tests, benchmarks and reproductions only.

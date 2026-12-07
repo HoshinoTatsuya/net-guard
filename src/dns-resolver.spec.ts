@@ -255,14 +255,42 @@ describe('system resolver (getaddrinfo): a process-wide ceiling', () => {
     const hung = call(lookup, 'hung.example');
     const waiting = await call(lookup, 'waiting.example');
     const queuedAfterTimeout = netGuardStats().systemLookups.waiting;
-    await hung;
+    const hungResult = await hung;
     pending.shift()?.();
     expect({
+      hung: hungResult.error?.code,
       waiting: waiting.error?.code,
       queuedAfterTimeout,
       inFlight: netGuardStats().systemLookups.inFlight,
       calls: (dns.lookup as unknown as jest.Mock).mock.calls.map(([host]) => host),
-    }).toEqual({ waiting: 'ETIMEOUT', queuedAfterTimeout: 0, inFlight: 0, calls: ['hung.example'] });
+    }).toEqual({
+      hung: 'ETIMEOUT',
+      waiting: NET_GUARD_ERROR_CODE.systemLookupBusy,
+      queuedAfterTimeout: 0,
+      inFlight: 0,
+      calls: ['hung.example'],
+    });
+  });
+
+  it('the timeout of a lookup that never left the queue names the cause: busy, never started, who holds the ceiling; a started one stays ETIMEOUT', async () => {
+    const lookup = createGuardedLookup({ resolver: 'system', lookupTimeoutMs: 30 });
+    const hung = call(lookup, 'hung.example');
+    const waiting = await call(lookup, 'waiting.example');
+    const hungResult = await hung;
+    pending.shift()?.();
+    expect({
+      hung: [hungResult.error?.code, hungResult.error?.message],
+      waiting: [
+        waiting.error?.code,
+        (waiting.error as NodeJS.ErrnoException & { hostname?: string })?.hostname,
+      ],
+    }).toEqual({
+      hung: ['ETIMEOUT', 'resolver did not answer within 30 ms: hung.example'],
+      waiting: [NET_GUARD_ERROR_CODE.systemLookupBusy, 'waiting.example'],
+    });
+    expect(waiting.error?.message).toMatch(
+      /^system resolver is busy: the lookup waited \d+ ms for a getaddrinfo slot and never started; 1 lookup\(s\) hold the ceiling of 1 \(UV_THREADPOOL_SIZE=\S+\) until getaddrinfo answers them: waiting\.example$/,
+    );
   });
 
   it('a full waiting queue gives an immediate ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY, the refused counter grows', async () => {
@@ -290,7 +318,7 @@ describe('system resolver (getaddrinfo): a process-wide ceiling', () => {
     const hung = call(lookup, 'hung.example');
     await expect(
       nonPublicResolvedReason('next.example', undefined, { resolver: 'system', lookupTimeoutMs: 30 }),
-    ).resolves.toContain('did not answer');
+    ).resolves.toMatch(/^name "next\.example" did not resolve: system resolver is busy: .* never started/);
     expect(netGuardStats().systemLookups.waiting).toBe(0);
     pending.shift()?.();
     await hung;
