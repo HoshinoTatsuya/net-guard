@@ -36,7 +36,7 @@ Expected output (2026-12-07, the versions are in the tables):
 
 | Vector | no guard (control) | a string check on the URL | a `lookup` hook in `http.Agent` | `ip` | `private-ip` | `ipaddr.js` | `ssrf-req-filter` | `request-filtering-agent` | **net-guard** |
 |---|---|---|---|---|---|---|---|---|---|
-| *version* | axios 1.21.1 | hand-written | hand-written | 2.0.1 | 3.0.2 | 2.5.0 | 1.1.1 | 3.3.1 | 0.9.0 |
+| *version* | axios 1.21.1 | hand-written | hand-written | 2.0.1 | 3.0.2 | 2.5.0 | 1.1.1 | 3.3.1 | 0.9.1 |
 | `0x7f.1` | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked |
 | `2130706433` | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked |
 | `127.1` | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked |
@@ -50,7 +50,7 @@ Expected output (2026-12-07, the versions are in the tables):
 
 | Vector | no guard (control) | a string check on the URL | a `lookup` hook in `http.Agent` | **net-guard** |
 |---|---|---|---|---|
-| *version* | axios 1.21.1 | hand-written | hand-written | 0.9.0 |
+| *version* | axios 1.21.1 | hand-written | hand-written | 0.9.1 |
 | `[::ffff:127.0.0.1]` | **reached** | **reached** | **reached** | blocked |
 | NAT64 `[64:ff9b::7f00:1]` | **reached** | **reached** | **reached** | blocked |
 | axios reads `HTTP_PROXY` (egress proxy on a public address; target `http://169.254.169.254/`) | **reached** | blocked | **reached** | blocked |

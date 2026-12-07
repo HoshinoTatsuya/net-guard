@@ -5,6 +5,15 @@ All notable changes to this package are documented here. The format follows
 [semantic versioning](https://semver.org/) with the pre-1.0 convention that a
 minor version may break the API (each such version has a **Migration** section).
 
+## [0.9.1] - 2026-12-07
+
+No changes to the code or the API; documentation only.
+
+### Documentation
+- The DNS starvation table in "Resolver choice" no longer compares with 0.5.0, which was never published, so its "before" column could not be reproduced. It now shows the run of `scripts/bench-dns-docker.sh` on 0.9.0 (2026-12-07, `node:24.11.0-alpine` instead of the script's default `node:24-bookworm-slim`, which was not available locally): with 0, 1, 2 and 4 lookups hung on a silent DNS server, an unrelated `dns.lookup('localhost')` took 10-11 ms with c-ares and 6-12 ms with `resolver: 'system'`; every hung lookup got `ETIMEOUT` after about 1 s.
+- Proxies: with a proxy, the connection the application makes is the one to the proxy, and the request to the target is made by the proxy, so restricting destinations behind a proxy is the proxy's job (egress rules) or the application checks the target before handing the request over. `proxy: false` in `guardedAxiosConfig` is described as fitting only applications that do not need a proxy, with a pointer to `createGuardedProxyAgents` for those that do. The `HTTP_PROXY` row of the comparison now has this explanation next to it.
+- `repro/README.md`: the expected output shows net-guard 0.9.1; `sh repro/run.sh` was run again on 2026-12-07 on this version and printed the same tables apart from the version cells.
+
 ## [0.9.0] - 2026-12-07
 
 No changes to the code or the API; documentation and reproductions only.
