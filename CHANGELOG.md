@@ -5,6 +5,17 @@ All notable changes to this package are documented here. The format follows
 [semantic versioning](https://semver.org/) with the pre-1.0 convention that a
 minor version may break the API (each such version has a **Migration** section).
 
+## [0.9.0] - 2026-12-07
+
+No changes to the code or the API; documentation and reproductions only.
+
+### Documentation
+- "Why not X?" now gives measured results instead of quoting the other packages' READMEs, measured on 2026-12-07 with axios 1.21.1 on Node.js 24.11.0. A vector x package table (`0x7f.1`, `2130706433`, `127.1`, `0177.0.0.1`, a name resolving to `127.0.0.1`, DNS rebinding, a redirect to `169.254.169.254`, an address literal that skips `lookup`) for a string check, a `lookup` hook, `ip` 2.0.1, `private-ip` 3.0.2, `ipaddr.js` 2.5.0, `ssrf-req-filter` 1.1.1, `request-filtering-agent` 3.3.1 and net-guard; a second table (`[::ffff:127.0.0.1]`, NAT64, axios reading `HTTP_PROXY`) for the hand-written approaches and net-guard only. Advisory links are kept.
+- A "Reproduce it yourself" section links to `repro/README.md`. "Guarantees and limits": real axios is now exercised by the reproduction (not by the unit tests); real got is still not verified.
+
+### Development
+- `repro/` (not in the npm package): `sh repro/run.sh` builds the package and runs `repro/ssrf-compare` in a container without network; the third-party packages are pinned in `repro/package.json`, installed only inside `repro/` without install scripts. The script exits non-zero if net-guard lets a vector through, if a vector does not reach the internal server without a guard, or if a vector has no `scope` (which subjects it runs against). A CI job `repro` runs it; `pnpm run lint` covers `repro/ssrf-compare`.
+
 ## [0.8.0] - 2026-11-29
 
 ### Changed (breaking)

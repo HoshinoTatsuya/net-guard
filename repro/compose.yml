@@ -1,0 +1,18 @@
+# The reproductions of net-guard. Run with `sh repro/run.sh` (it builds the package and installs
+# repro/package.json first), or, after that, with
+#   docker compose -f repro/compose.yml up --abort-on-container-exit --exit-code-from ssrf-compare
+name: net-guard-repro
+services:
+  ssrf-compare:
+    image: node:24.11.0-alpine
+    # No network at all: the only interface is the loopback, so no request can leave the container.
+    network_mode: none
+    # To add the lab addresses (10.0.0.5, 169.254.169.254, ...) to the loopback interface.
+    cap_add: [NET_ADMIN]
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: 0
+      net.ipv6.conf.lo.disable_ipv6: 0
+    volumes:
+      - ..:/repo:ro
+    working_dir: /repo/repro
+    entrypoint: ['sh', '/repo/repro/ssrf-compare/entrypoint.sh']

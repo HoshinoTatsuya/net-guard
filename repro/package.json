@@ -1,0 +1,17 @@
+{
+  "name": "net-guard-repro",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Reproductions for @hoshinotatsuya/net-guard: the same SSRF vectors against popular packages and against net-guard. Not published.",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "@hoshinotatsuya/fault-kit": "0.4.0",
+    "axios": "1.21.1",
+    "ip": "2.0.1",
+    "ipaddr.js": "2.5.0",
+    "private-ip": "3.0.2",
+    "request-filtering-agent": "3.3.1",
+    "ssrf-req-filter": "1.1.1"
+  }
+}

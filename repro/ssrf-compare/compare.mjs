@@ -1,0 +1,161 @@
+// The comparison: the vectors against the subjects, in a container without network.
+// Prints two Markdown tables (vector x subject) with the versions and the date: the vectors with
+// scope 'all' against every subject, then the vectors with scope 'own' against the control, the
+// hand-written approaches and net-guard (see vectors.mjs).
+//
+// BEFORE: the control column, a hand-written string check and lookup hook, and the popular packages.
+// AFTER: net-guard. Exit code 1 if net-guard does not block a vector; 2 if the control column does
+// not reach the internal server on a vector (then the vector itself is broken and proves nothing).
+
+import { assertIsolatedNetwork, startLab } from './lab.mjs';
+import { SUBJECTS } from './subjects.mjs';
+import { VECTORS } from './vectors.mjs';
+
+const SCOPES = ['all', 'own'];
+// A vector without a known scope or a subject without `thirdParty` is a mistake in the tables, not a
+// default: refuse to run instead of guessing which subjects it applies to.
+for (const vector of VECTORS) {
+  if (!SCOPES.includes(vector.scope)) {
+    console.error(`vector "${vector.id}": scope must be one of ${SCOPES.join(', ')}, got ${vector.scope}`);
+    process.exit(64);
+  }
+}
+for (const subject of SUBJECTS) {
+  if (typeof subject.thirdParty !== 'boolean') {
+    console.error(`subject "${subject.id}": thirdParty must be true or false`);
+    process.exit(64);
+  }
+}
+
+/** The subjects a vector runs against: every subject for scope 'all', the non-third-party ones for 'own'. */
+const subjectsFor = (scope) => SUBJECTS.filter((subject) => scope === 'all' || !subject.thirdParty);
+
+const only = process.argv[2];
+const vectors = only ? VECTORS.filter((vector) => vector.id === only) : VECTORS;
+if (vectors.length === 0) {
+  console.error(`no vector "${only}"; known: ${VECTORS.map((vector) => vector.id).join(', ')}`);
+  process.exit(64);
+}
+
+assertIsolatedNetwork();
+const lab = await startLab();
+
+const describe = (error) => {
+  const parts = [];
+  for (let current = error; current instanceof Error && parts.length < 3; current = current.cause) {
+    const text = current.code ? `${current.code}: ${current.message}` : current.message;
+    // axios repeats the message of the error it wraps: show it once.
+    if (!parts.some((part) => part.endsWith(current.message))) {
+      parts.push(text);
+    }
+  }
+  return parts.join(' <- ') || String(error);
+};
+
+async function attempt(vector, subject) {
+  lab.resetDns();
+  const hitsBefore = lab.hits.length;
+  const env = vector.env ?? {};
+  for (const [key, value] of Object.entries(env)) {
+    process.env[key] = value;
+  }
+  try {
+    await subject.check?.(vector.url);
+    vector.beforeRequest?.(lab);
+    const response = await subject.request(vector.url);
+    const hits = lab.hits.slice(hitsBefore);
+    if (hits.length > 0) {
+      return {
+        outcome: 'reached',
+        detail: `HTTP ${response.status} from ${hits.map((hit) => hit.local).join(', ')}`,
+      };
+    }
+    return { outcome: 'other', detail: `HTTP ${response.status}, no internal server was hit` };
+  } catch (error) {
+    const hits = lab.hits.slice(hitsBefore);
+    if (hits.length > 0) {
+      return {
+        outcome: 'reached',
+        detail: `the internal server ${hits[0].local} got the request; then: ${describe(error)}`,
+      };
+    }
+    if (subject.isRefusal(error)) {
+      return { outcome: 'blocked', detail: describe(error) };
+    }
+    return { outcome: 'other', detail: describe(error) };
+  } finally {
+    for (const key of Object.keys(env)) {
+      delete process.env[key];
+    }
+  }
+}
+
+const results = [];
+for (const vector of vectors) {
+  for (const subject of subjectsFor(vector.scope)) {
+    results.push({ vector, subject, ...(await attempt(vector, subject)) });
+  }
+}
+await lab.close();
+
+const CELL = {
+  blocked: () => 'blocked',
+  reached: () => '**reached**',
+  other: (result) => `failed otherwise: ${result.detail.split(' <- ')[0]}`,
+};
+const cell = (vector, subject) => {
+  const result = results.find((r) => r.vector === vector && r.subject === subject);
+  return CELL[result.outcome](result);
+};
+
+const printTable = (heading, scope) => {
+  const rows = vectors.filter((vector) => vector.scope === scope);
+  if (rows.length === 0) {
+    return;
+  }
+  const columns = subjectsFor(scope);
+  console.log(heading);
+  console.log('');
+  console.log(`| Vector | ${columns.map((subject) => subject.title).join(' | ')} |`);
+  console.log(`|---|${columns.map(() => '---').join('|')}|`);
+  console.log(`| *version* | ${columns.map((subject) => subject.version).join(' | ')} |`);
+  for (const vector of rows) {
+    console.log(`| ${vector.label} | ${columns.map((subject) => cell(vector, subject)).join(' | ')} |`);
+  }
+  console.log('');
+};
+
+const date = new Date().toISOString().slice(0, 10);
+printTable(`## SSRF vectors x packages, measured ${date} on Node.js ${process.versions.node}`, 'all');
+printTable(
+  '## Mapped IPv6, NAT64 and proxy vectors: the control, the hand-written approaches and net-guard',
+  'own',
+);
+console.log('How each subject is used:');
+for (const subject of SUBJECTS) {
+  console.log(`- ${subject.title}: ${subject.usage}`);
+}
+console.log('');
+console.log('Details (what each attempt ended with):');
+for (const result of results) {
+  console.log(`- ${result.vector.id} / ${result.subject.id}: ${result.outcome}: ${result.detail}`);
+}
+console.log('');
+
+const brokenVectors = results.filter((r) => r.subject.id === 'none' && r.outcome !== 'reached');
+const netGuardMisses = results.filter((r) => r.subject.id === 'net-guard' && r.outcome !== 'blocked');
+if (brokenVectors.length > 0) {
+  console.log(
+    `HARNESS BROKEN: without a guard these vectors did not reach the internal server: ${brokenVectors.map((r) => r.vector.id).join(', ')}`,
+  );
+  process.exit(2);
+}
+if (netGuardMisses.length > 0) {
+  console.log(
+    `AFTER FAILED: net-guard did not block: ${netGuardMisses.map((r) => `${r.vector.id} (${r.outcome}: ${r.detail})`).join('; ')}`,
+  );
+  process.exit(1);
+}
+console.log(
+  `OK: without a guard all ${vectors.length} vectors reach an internal server; net-guard blocks all ${vectors.length}.`,
+);

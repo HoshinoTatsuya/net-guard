@@ -1,0 +1,8 @@
+# A separate tiny project: installed only inside repro/, never into the library's dependencies or lockfile.
+packages:
+  - '.'
+# Third-party code is installed as data: no dependency install scripts.
+ignoreScripts: true
+engineStrict: true
+# The container mounts this folder: links must stay inside repro/node_modules.
+enableGlobalVirtualStore: false

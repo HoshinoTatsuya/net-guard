@@ -36,3 +36,22 @@ jobs:
           path: .jest-report.json
           if-no-files-found: ignore
           retention-days: 7
+
+  # The reproductions in repro/ (the "Reproduce it yourself" link of the README): the same SSRF
+  # vectors against the compared packages and against this checkout's build, in a container
+  # without network. Fails if net-guard lets a vector through or a vector stops reaching the
+  # internal server without a guard.
+  repro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            repro/pnpm-lock.yaml
+      - run: sh repro/run.sh
