@@ -9,14 +9,18 @@
 
 import { assertIsolatedNetwork, startLab } from './lab.mjs';
 import { SUBJECTS } from './subjects.mjs';
-import { VECTORS } from './vectors.mjs';
+import { KINDS, VECTORS } from './vectors.mjs';
 
 const SCOPES = ['all', 'own'];
-// A vector without a known scope or a subject without `thirdParty` is a mistake in the tables, not a
-// default: refuse to run instead of guessing which subjects it applies to.
+// A vector without a known scope or kind, or a subject without `thirdParty`, is a mistake in the
+// tables, not a default: refuse to run instead of guessing which subjects or condition it belongs to.
 for (const vector of VECTORS) {
   if (!SCOPES.includes(vector.scope)) {
     console.error(`vector "${vector.id}": scope must be one of ${SCOPES.join(', ')}, got ${vector.scope}`);
+    process.exit(64);
+  }
+  if (!KINDS.includes(vector.kind)) {
+    console.error(`vector "${vector.id}": kind must be one of ${KINDS.join(', ')}, got ${vector.kind}`);
     process.exit(64);
   }
 }
@@ -125,12 +129,57 @@ const printTable = (heading, scope) => {
   console.log('');
 };
 
+/**
+ * The same results by condition (`kind`): the four IPv4 spellings are one request to 127.0.0.1 after
+ * `new URL()`, so counting vectors would weigh literals five times. A condition counts as reached if
+ * any of its vectors reached the internal server.
+ */
+const printKinds = (heading, scope) => {
+  const rows = vectors.filter((vector) => vector.scope === scope);
+  if (rows.length === 0) {
+    return;
+  }
+  const kinds = KINDS.filter((kind) => rows.some((vector) => vector.kind === kind));
+  const columns = subjectsFor(scope);
+  const reachedOf = (kind, subject) => {
+    const ofKind = rows.filter((vector) => vector.kind === kind);
+    const reached = ofKind.filter(
+      (vector) => results.find((r) => r.vector === vector && r.subject === subject).outcome === 'reached',
+    );
+    return { reached: reached.length, total: ofKind.length };
+  };
+  console.log(heading);
+  console.log('');
+  console.log(`| Condition (vectors) | ${columns.map((subject) => subject.title).join(' | ')} |`);
+  console.log(`|---|${columns.map(() => '---').join('|')}|`);
+  for (const kind of kinds) {
+    const total = rows.filter((vector) => vector.kind === kind).length;
+    const cells = columns.map((subject) => {
+      const { reached } = reachedOf(kind, subject);
+      if (reached === 0) {
+        return 'blocked';
+      }
+      return total === 1 ? '**reached**' : `**reached** (${reached} of ${total})`;
+    });
+    console.log(`| ${kind} (${total}) | ${cells.join(' | ')} |`);
+  }
+  const counts = columns.map(
+    (subject) => kinds.filter((kind) => reachedOf(kind, subject).reached > 0).length,
+  );
+  console.log(
+    `| *conditions reached* | ${counts.map((count) => `${count} of ${kinds.length}`).join(' | ')} |`,
+  );
+  console.log('');
+};
+
 const date = new Date().toISOString().slice(0, 10);
 printTable(`## SSRF vectors x packages, measured ${date} on Node.js ${process.versions.node}`, 'all');
+printKinds('## The same, by condition (a condition is reached if any of its vectors reached)', 'all');
 printTable(
   '## Mapped IPv6, NAT64 and proxy vectors: the control, the hand-written approaches and net-guard',
   'own',
 );
+printKinds('## The same, by condition', 'own');
 console.log('How each subject is used:');
 for (const subject of SUBJECTS) {
   console.log(`- ${subject.title}: ${subject.usage}`);
@@ -156,6 +205,15 @@ if (netGuardMisses.length > 0) {
   );
   process.exit(1);
 }
+// The proxy row is a configuration (axios reads HTTP_PROXY), not a URL form: net-guard "blocks" it
+// because guardedAxiosConfig sets `proxy: false`, which is a choice about the deployment. Say so
+// instead of folding it into one total.
+const proxyCount = vectors.filter((vector) => vector.kind === 'proxy').length;
+const urlCount = vectors.length - proxyCount;
+const proxyNote =
+  proxyCount === 0
+    ? ''
+    : `, and the ${proxyCount === 1 ? 'proxy row' : `${proxyCount} proxy rows`} because guardedAxiosConfig sets proxy: false (a configuration choice)`;
 console.log(
-  `OK: without a guard all ${vectors.length} vectors reach an internal server; net-guard blocks all ${vectors.length}.`,
+  `OK: without a guard all ${vectors.length} vectors reach an internal server; net-guard blocks all ${urlCount} URL vectors${proxyNote}.`,
 );

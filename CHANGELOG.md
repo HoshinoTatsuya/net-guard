@@ -5,6 +5,31 @@ All notable changes to this package are documented here. The format follows
 [semantic versioning](https://semver.org/) with the pre-1.0 convention that a
 minor version may break the API (each such version has a **Migration** section).
 
+## [0.9.2] - 2026-12-07
+
+No changes to the code or the API; documentation, tests, benchmarks and reproductions only.
+
+### Documentation
+- `BlockedDestinationError`: the message and `reason` name the DNS answer (`name "x" resolves to the non-public address 10.1.2.3`). The README now says not to return them to whoever supplied the URL (that tells the requester what the internal DNS answers) and to log them instead (`onBlocked`, or `stage`, `hostname`, `address`).
+- `CONNECT` proxies: the proxy receives the checked IP, not the name, so proxy rules matched against the host name in the request do not match these tunnels, and the application must resolve external names itself (in a network where only the proxy can, the guarded lookup fails and the request is refused). Added to the proxy section and to "Guarantees and limits".
+- `guardedAxiosConfig`: `proxy: false` is described as a configuration choice; where the egress proxy is the SSRF control, it routes around that proxy, and `createGuardedProxyAgents` is the option to use.
+- Node's built-in `fetch`: `fetch(url, { dispatcher })` and `createSafeFetch({ dispatcher })` without `fetch` work with the guarded dispatcher. The dispatcher still comes from the `undici` package, and the built-in `fetch` accepts an `Agent` only from the undici major bundled with Node or an older one: Node 24 (undici 7 inside) refuses any undici 8 `Agent` with `UND_ERR_INVALID_ARG`; Node 26 (undici 8 inside) takes both. Install line, requirements and compatibility updated.
+- "Guarantees and limits" lists what is not covered unless wired: the global `fetch` without a dispatcher, `http.globalAgent`, Node's built-in proxy support for the global agent (`NODE_USE_ENV_PROXY`), `tls.connect`, libraries with their own sockets, child processes.
+- "What counts as non-public": an AWS NAT gateway translates `64:ff9b::/96` to IPv4 services in the same or a connected VPC, so NAT64 addresses are judged by the embedded IPv4 (`64:ff9b::a00:5` is refused like `10.0.0.5`).
+- The `isBlockedIp` oracle is described precisely: a `node:net` `BlockList` built from the same subnet lists checks the matcher, not the choice of subnets.
+- "Why not X?": the comparison is also counted by condition (the four IPv4 spellings are one literal after `new URL()`): string check 3 of 4, `lookup` hook 2, `ip`/`private-ip`/`ipaddr.js` 2 each, the agents 0. The second table says it is not a comparison with the third-party packages. The `HTTP_PROXY` row has a name as its target (see Development), so the string check now reaches the internal server there too, and net-guard's result on it is described as the effect of `proxy: false`.
+- DNS starvation table: a baseline column (a plain `dns.lookup` behind the same 1 s timeout) and three runs on 0.9.2: with 2 and 4 hung lookups the unrelated `dns.lookup('localhost')` took 3808-3811 ms and 8820-8830 ms on the baseline, 9-11 ms with c-ares and 4-6 ms with `resolver: 'system'`.
+- Performance table: three runs of five rounds on Node.js 24.22.1 (Apple M4), medians with ranges; the guarded `lookup` costs 1.62 µs over the stub resolver (1.38-1.88 over 15 rounds). The DNS query itself is named as not measured.
+
+### Tests
+- `src/global-fetch.spec.ts`: Node's built-in `fetch` with a guarded dispatcher from the `undici` package refuses the literal `127.0.0.1` in the connector and a name resolving to `127.0.0.1` in the guarded lookup, with no request at the server; `createSafeFetch` without `fetch` uses the built-in one, fetches an allowed name and refuses its redirect to `169.254.169.254` with `BlockedDestinationError`. Mutations, each red by one failed test: the connector's refusal disabled, the guarded lookup's answer check disabled, the safe fetch's check skipped after the first URL.
+- Consumer matrix: the built-in `fetch` with the consumer's dispatcher, where Node accepts it (same or older undici major), and the `UND_ERR_INVALID_ARG` refusal where it does not, both asserted.
+
+### Development
+- `repro/ssrf-compare`: every vector has a `kind` (`literal`, `name`, `rebinding`, `redirect`, `proxy`), a vector without a known kind stops the run (exit code 64), and each table is followed by the same results by condition. The `HTTP_PROXY` vector targets `metadata.attacker.test` (resolving to `169.254.169.254`) instead of the literal, so the row is about the proxy. The last line counts the proxy row separately: `net-guard blocks all 10 URL vectors, and the proxy row because guardedAxiosConfig sets proxy: false (a configuration choice)`. `repro/README.md` shows the output of a run on 0.9.2.
+- `bench/dns-threadpool.cjs`: a `baseline` row set (plain `dns.lookup` with a 1 s timeout), which needs no build and always runs.
+- `bench/capacity.cjs`: every measurement runs `NET_GUARD_BENCH_ROUNDS` times (default 5) and prints the median and range; the guarded lookup and its baseline run interleaved, and the difference is taken per round.
+
 ## [0.9.1] - 2026-12-07
 
 No changes to the code or the API; documentation only.

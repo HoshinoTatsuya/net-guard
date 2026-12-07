@@ -11,7 +11,11 @@
  * `localhost` within milliseconds means the pool is free; within seconds means the pool is held by lookups
  * the caller abandoned long ago.
  *
- * Running one point: `node bench/dns-threadpool.cjs point <dist> <resolver> <n>`.
+ * The baseline (`dist` = `none`, resolver `raw-dns-lookup`) is the pattern net-guard replaces: a
+ * plain `dns.lookup` behind the same 1 s timeout, which releases the caller but not the libuv thread.
+ * It needs no build and always runs, so every table has the number it is compared with.
+ *
+ * Running one point: `node bench/dns-threadpool.cjs point <dist|none> <resolver> <n>`.
  * Without arguments: the whole grid; `--assert`: failure (exit code 1) if with the current
  * build `localhost` waited longer than the ceiling in at least one point.
  */
@@ -26,13 +30,32 @@ const PROBE_AFTER_MS = 1_200;
 /** Ceiling for the `localhost` wait in `--assert` mode: a free pool means milliseconds. */
 const HEALTHY_CEILING_MS = 500;
 
+/** The baseline: `dns.lookup` with a timeout around it, as hand-written code usually does it. */
+function rawLookupWithTimeout(hostname, options, callback) {
+  let settled = false;
+  const timer = setTimeout(() => {
+    settled = true;
+    callback(Object.assign(new Error(`lookup ${hostname} timed out`), { code: 'ETIMEOUT' }));
+  }, GUARD_TIMEOUT_MS);
+  dns.lookup(hostname, options, (error) => {
+    if (!settled) {
+      settled = true;
+      clearTimeout(timer);
+      callback(error);
+    }
+  });
+}
+
 function point(dist, resolver, n) {
-  const guard = require(path.resolve(dist, 'index.js'));
-  const options = { lookupTimeoutMs: GUARD_TIMEOUT_MS };
-  if (resolver !== 'legacy') {
-    options.resolver = resolver;
+  const guard = dist === 'none' ? null : require(path.resolve(dist, 'index.js'));
+  let lookup = rawLookupWithTimeout;
+  if (guard !== null) {
+    const options = { lookupTimeoutMs: GUARD_TIMEOUT_MS };
+    if (resolver !== 'legacy') {
+      options.resolver = resolver;
+    }
+    lookup = guard.createGuardedLookup(options);
   }
-  const lookup = guard.createGuardedLookup(options);
   const started = Date.now();
   const outcomes = [];
   for (let i = 0; i < n; i++) {
@@ -47,7 +70,7 @@ function point(dist, resolver, n) {
       fileMs = Date.now() - probe;
     });
     dns.lookup('localhost', (error) => {
-      const stats = typeof guard.netGuardStats === 'function' ? guard.netGuardStats().systemLookups : null;
+      const stats = guard !== null && typeof guard.netGuardStats === 'function' ? guard.netGuardStats().systemLookups : null;
       process.stdout.write(
         `${JSON.stringify({
           resolver,
@@ -66,9 +89,10 @@ function point(dist, resolver, n) {
 
 function grid(assert) {
   const builds = [
+    ['baseline', 'none', ['raw-dns-lookup']],
     ['before', process.env.NET_GUARD_BEFORE_DIST, ['legacy']],
     ['after', path.resolve(__dirname, '..', 'dist'), ['c-ares', 'system']],
-  ].filter(([, dist]) => dist && fs.existsSync(path.join(dist, 'index.js')));
+  ].filter(([, dist]) => dist === 'none' || (dist && fs.existsSync(path.join(dist, 'index.js'))));
   const failures = [];
   for (const [label, dist, resolvers] of builds) {
     for (const resolver of resolvers) {

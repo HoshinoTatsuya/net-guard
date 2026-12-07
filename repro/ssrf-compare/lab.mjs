@@ -21,6 +21,9 @@ export const NAMES = {
   loopbackName: 'localtest.me',
   rebinding: 'rebind.test',
   attacker: 'attacker.test',
+  // A name the attacker points at the metadata address: the target of the proxy vector, so that the
+  // row is about the proxy and not about a literal that a string check would refuse anyway.
+  metadata: 'metadata.attacker.test',
 };
 
 const EXPECTED_LOOPBACK_ADDRESSES = [
@@ -115,6 +118,7 @@ export async function startLab() {
     [NAMES.loopbackName]: ['127.0.0.1'],
     [NAMES.attacker]: [PUBLIC_ADDRESS],
     [NAMES.rebinding]: [PUBLIC_ADDRESS],
+    [NAMES.metadata]: [METADATA_ADDRESS],
   };
   // getaddrinfo (dns.lookup) and c-ares (dns.Resolver) both read /etc/resolv.conf, which
   // entrypoint.sh points at 127.0.0.1: this server answers every name query in the container.

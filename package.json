@@ -1,6 +1,6 @@
 {
   "name": "@hoshinotatsuya/net-guard",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "SSRF protection for Node.js: decides whether an outbound destination is public (IPv4/IPv6 in every form, embedded IPv4, internal zones, cloud metadata) and enforces it in http/https agents, undici, fetch, axios, got, http2 and CONNECT proxies.",
   "keywords": [
     "ssrf",

@@ -5,7 +5,9 @@
 #     its `buildConnector` by `createGuardedConnect`, its `fetch` by `createSafeFetch`
 #     (real undici types, no casts);
 #   - runtime against a loopback server: the unguarded control gets 200;
-#     the guarded dispatcher, connector and safe fetch reject the literal
+#     the guarded dispatcher, connector and safe fetch (with undici's fetch, and with Node's
+#     global fetch where it takes the consumer's dispatcher: same or older undici major than the
+#     one bundled with Node) reject the literal
 #     127.0.0.1 and the name localhost with the guard code; an allowed name reaches
 #     the server, a name resolving to an internal address does not. The number of requests at
 #     the server is exactly the number of allowed ones.
@@ -47,6 +49,8 @@ export const typed: [
 export const dispatcher = createGuardedDispatcher(undici, { agent: { keepAliveTimeout: 10_000 } });
 export const agent = new undici.Agent({ connect: createGuardedConnect(undici.buildConnector) });
 export const safeFetch = createSafeFetch({ dispatcher, fetch: undici.fetch });
+// Without fetch: the global fetch, still with a dispatcher from the undici package.
+export const globalSafeFetch = createSafeFetch({ dispatcher });
 "
 
 RUNTIME_MJS="import * as undici from 'undici';
@@ -116,9 +120,38 @@ await expectStatus('safeFetch: allowed name', () => safeFetch(url('public.exampl
 await expectBlocked('safeFetch: literal 127.0.0.1', () => safeFetch(url('127.0.0.1')));
 await expectBlocked('safeFetch: name resolving to an internal address', () => safeFetch(url('evil.example')));
 
-// Exactly the allowed requests reached the server: the control and three allowed names.
+// Node's built-in fetch (the undici bundled with Node) with a dispatcher from the consumer's undici.
+// It takes a dispatcher of the same or an older undici major only: Node 24 bundles undici 7 and its
+// fetch refuses an undici 8 Agent with UND_ERR_INVALID_ARG (any Agent, guarded or not; measured on
+// Node 24.11.0 and 24.22.1), Node 26 bundles undici 8 and takes both. Both outcomes are asserted, so
+// the README's compatibility line turns red here if either side changes.
+const undiciVersion = (await import('undici/package.json', { with: { type: 'json' } })).default.version;
+const codeInChain = (error) => {
+  for (let e = error; e; e = e.cause) { if (e.code) return e.code; }
+  return 'no code: ' + String(error && error.message);
+};
+const expectCode = async (name, code, run) => {
+  try { const response = await run(); results[name] = 'PASSED ' + response.status; }
+  catch (error) { results[name] = codeInChain(error); }
+  if (results[name] !== code) failures.push(name);
+};
+let expectedRequests = 4;
+if (Number(process.versions.undici.split('.')[0]) >= Number(undiciVersion.split('.')[0])) {
+  await expectBlocked('global fetch: literal 127.0.0.1', () => fetch(url('127.0.0.1'), { dispatcher }));
+  await expectStatus('global fetch: allowed name', () => fetch(url('public.example'), { dispatcher: routed }));
+  await expectBlocked('global fetch: name resolving to an internal address', () => fetch(url('evil.example'), { dispatcher: routed }));
+  const globalSafeFetch = createSafeFetch({ dispatcher: routed, allowedPorts: 'any' });
+  await expectStatus('safeFetch on the global fetch: allowed name', () => globalSafeFetch(url('public.example')));
+  await expectBlocked('safeFetch on the global fetch: literal 127.0.0.1', () => globalSafeFetch(url('127.0.0.1')));
+  expectedRequests = 6;
+} else {
+  await expectCode('global fetch of Node (undici ' + process.versions.undici + '): a plain Agent is refused', 'UND_ERR_INVALID_ARG', () => fetch(url('127.0.0.1'), { dispatcher: control }));
+  await expectCode('global fetch of Node (undici ' + process.versions.undici + '): the guarded dispatcher is refused', 'UND_ERR_INVALID_ARG', () => fetch(url('public.example'), { dispatcher: routed }));
+}
+
+// Exactly the allowed requests reached the server: the control, the allowed names, nothing else.
 results['requests at the server'] = requests;
-if (requests !== 4) failures.push('requests at the server');
+if (requests !== expectedRequests) failures.push('requests at the server');
 
 for (const closable of [control, dispatcher, routed, connected]) await closable.destroy();
 server.closeAllConnections();

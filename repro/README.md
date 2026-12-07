@@ -18,25 +18,27 @@ docker compose -f repro/compose.yml run --rm ssrf-compare rebinding   # one vect
 docker compose -f repro/compose.yml up --abort-on-container-exit --exit-code-from ssrf-compare
 ```
 
-**Nothing leaves your machine.** The container has `network_mode: none`: its only interface is the loopback. The addresses the vectors use (`10.0.0.5`, `169.254.169.254`, `64:ff9b::7f00:1` and a public address, `93.184.215.14`) are added to that loopback interface by [`ssrf-compare/entrypoint.sh`](./ssrf-compare/entrypoint.sh) (hence `cap_add: NET_ADMIN`), and `/etc/resolv.conf` points at a fake DNS server inside the container. Started anywhere else (a host or a container with a network), the harness refuses to run before it makes a single request.
+**Nothing leaves the container.** `run.sh` itself installs packages from the npm registry, and Docker pulls `node:24.11.0-alpine` if it is not there yet; the container has `network_mode: none`: its only interface is the loopback. The addresses the vectors use (`10.0.0.5`, `169.254.169.254`, `64:ff9b::7f00:1` and a public address, `93.184.215.14`) are added to that loopback interface by [`ssrf-compare/entrypoint.sh`](./ssrf-compare/entrypoint.sh) (hence `cap_add: NET_ADMIN`), and `/etc/resolv.conf` points at a fake DNS server inside the container. Started anywhere else (a host or a container with a network), the harness refuses to run before it makes a single request.
 
 ## `ssrf-compare`: SSRF vectors x packages
 
-[`ssrf-compare/compare.mjs`](./ssrf-compare/compare.mjs) sends eleven URLs through the subjects and prints two Markdown tables: **reached** (the internal server received the request), blocked (the subject's own refusal), or "failed otherwise" with the error. The first table runs the eight vectors with `scope: 'all'` (the address forms, the name, rebinding, the redirect and the literal) against every subject; the second runs the three with `scope: 'own'` (mapped IPv6, NAT64 and the proxy) against the control, the hand-written approaches and net-guard only. The third-party packages are compared on the first table.
+[`ssrf-compare/compare.mjs`](./ssrf-compare/compare.mjs) sends eleven URLs through the subjects and prints Markdown tables: **reached** (the internal server received the request), blocked (the subject's own refusal), or "failed otherwise" with the error. The first table runs the eight vectors with `scope: 'all'` (the address forms, the name, rebinding, the redirect and the literal) against every subject; the third runs the three with `scope: 'own'` (mapped IPv6, NAT64 and the proxy) against the control, the hand-written approaches and net-guard only. The third-party packages are compared on the first table only; the third is not a comparison with them.
 
-- **The lab** ([`lab.mjs`](./ssrf-compare/lab.mjs)): one HTTP server on port 80 answers on every lab address and records each request that arrives at an internal one (`127.0.0.1`, `::1`, `10.0.0.5`, `169.254.169.254`, `64:ff9b::7f00:1`, standing in for a NAT64 gateway). On the public address it serves the attacker's page (a 302 to `http://169.254.169.254/latest/meta-data/iam/security-credentials/`) and acts as an egress proxy for absolute-URI requests. [`FakeDnsServer`](https://github.com/HoshinoTatsuya/fault-kit) from `@hoshinotatsuya/fault-kit` answers `localtest.me` with `127.0.0.1`, `attacker.test` with the public address, and `rebind.test` with the public address until the application's check is done and with `127.0.0.1` after it (TTL 0).
-- **The vectors** ([`vectors.mjs`](./ssrf-compare/vectors.mjs)): `0x7f.1`, `2130706433`, `127.1`, `0177.0.0.1`, a name that resolves to `127.0.0.1`, DNS rebinding, a redirect from a public page to `169.254.169.254`, the address literal `10.0.0.5` (Node connects a literal without calling `lookup`); then `[::ffff:127.0.0.1]`, NAT64 `[64:ff9b::7f00:1]` and axios reading `HTTP_PROXY` (the proxy is on a public address and port 80; the target is `169.254.169.254`). A vector without a known `scope` stops the run with exit code 64.
+After each vector table comes the same result **by condition** (`kind` in `vectors.mjs`): `literal`, `name`, `rebinding`, `redirect`, `proxy`. The four IPv4 spellings are one request to `127.0.0.1` after `new URL()`, so counting vectors would weigh literals five times out of eight; a condition counts as reached if any of its vectors reached. For a subject without a check of its own (the control and the agents), `rebinding` is the same condition as `name`: there is one resolution, at connect time.
+
+- **The lab** ([`lab.mjs`](./ssrf-compare/lab.mjs)): one HTTP server on port 80 answers on every lab address and records each request that arrives at an internal one (`127.0.0.1`, `::1`, `10.0.0.5`, `169.254.169.254`, `64:ff9b::7f00:1`, standing in for a NAT64 gateway). On the public address it serves the attacker's page (a 302 to `http://169.254.169.254/latest/meta-data/iam/security-credentials/`) and acts as an egress proxy for absolute-URI requests. [`FakeDnsServer`](https://github.com/HoshinoTatsuya/fault-kit) from `@hoshinotatsuya/fault-kit` answers `localtest.me` with `127.0.0.1`, `attacker.test` with the public address, `metadata.attacker.test` with `169.254.169.254`, and `rebind.test` with the public address until the application's check is done and with `127.0.0.1` after it (TTL 0).
+- **The vectors** ([`vectors.mjs`](./ssrf-compare/vectors.mjs)): `0x7f.1`, `2130706433`, `127.1`, `0177.0.0.1`, a name that resolves to `127.0.0.1`, DNS rebinding, a redirect from a public page to `169.254.169.254`, the address literal `10.0.0.5` (Node connects a literal without calling `lookup`); then `[::ffff:127.0.0.1]`, NAT64 `[64:ff9b::7f00:1]` and axios reading `HTTP_PROXY` (the proxy is on a public address and port 80; the target is the name `metadata.attacker.test`, which resolves to `169.254.169.254`, so that the row is about the proxy and not about a literal that a string check refuses anyway). A vector without a known `scope` or `kind` stops the run with exit code 64.
 - **The subjects** ([`subjects.mjs`](./ssrf-compare/subjects.mjs)), each used the way its README shows, with axios as the client (it follows redirects and reads `HTTP_PROXY`, like most code that fetches user URLs). BEFORE: no guard (the control: every vector must reach the internal server, otherwise the vector is broken and the run fails with exit code 2), a hand-written string check on the URL, a `lookup` hook in `http.Agent` (with net-guard's own `isBlockedIp` inside, so only the hook's position is tested), `ip`, `private-ip` and `ipaddr.js` as check-then-fetch (the URL literal or every `dns.lookup` answer, then a plain axios request), `ssrf-req-filter`, `request-filtering-agent`. AFTER: net-guard (`axios.create(guardedAxiosConfig())`), built from this checkout.
-- **Exit code:** 0 when the control reaches the internal server on every vector and net-guard blocks every vector with its own `BlockedDestinationError`; 1 when net-guard lets a vector through; 2 when a vector does not work without a guard; 64 when a vector has no known `scope` or the vector id given on the command line does not exist.
+- **Exit code:** 0 when the control reaches the internal server on every vector and net-guard blocks every vector with its own `BlockedDestinationError`; 1 when net-guard lets a vector through; 2 when a vector does not work without a guard; 64 when a vector has no known `scope` or `kind`, or the vector id given on the command line does not exist. The last line counts the proxy row separately: net-guard blocks it because `guardedAxiosConfig` sets `proxy: false`, which is a configuration choice, not the detection of a URL.
 
-Expected output (2026-12-07, the versions are in the tables):
+Expected output (run of 2026-12-07 on net-guard 0.9.2; the versions are in the tables):
 
 ```text
 ## SSRF vectors x packages, measured 2026-12-07 on Node.js 24.11.0
 
 | Vector | no guard (control) | a string check on the URL | a `lookup` hook in `http.Agent` | `ip` | `private-ip` | `ipaddr.js` | `ssrf-req-filter` | `request-filtering-agent` | **net-guard** |
 |---|---|---|---|---|---|---|---|---|---|
-| *version* | axios 1.21.1 | hand-written | hand-written | 2.0.1 | 3.0.2 | 2.5.0 | 1.1.1 | 3.3.1 | 0.9.1 |
+| *version* | axios 1.21.1 | hand-written | hand-written | 2.0.1 | 3.0.2 | 2.5.0 | 1.1.1 | 3.3.1 | 0.9.2 |
 | `0x7f.1` | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked |
 | `2130706433` | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked |
 | `127.1` | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked |
@@ -46,14 +48,32 @@ Expected output (2026-12-07, the versions are in the tables):
 | redirect from a public page to `http://169.254.169.254/` | **reached** | **reached** | **reached** | **reached** | **reached** | **reached** | blocked | blocked | blocked |
 | address literal `10.0.0.5` (Node connects it without calling `lookup`) | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked |
 
+## The same, by condition (a condition is reached if any of its vectors reached)
+
+| Condition (vectors) | no guard (control) | a string check on the URL | a `lookup` hook in `http.Agent` | `ip` | `private-ip` | `ipaddr.js` | `ssrf-req-filter` | `request-filtering-agent` | **net-guard** |
+|---|---|---|---|---|---|---|---|---|---|
+| literal (5) | **reached** (5 of 5) | blocked | **reached** (5 of 5) | blocked | blocked | blocked | blocked | blocked | blocked |
+| name (1) | **reached** | **reached** | blocked | blocked | blocked | blocked | blocked | blocked | blocked |
+| rebinding (1) | **reached** | **reached** | blocked | **reached** | **reached** | **reached** | blocked | blocked | blocked |
+| redirect (1) | **reached** | **reached** | **reached** | **reached** | **reached** | **reached** | blocked | blocked | blocked |
+| *conditions reached* | 4 of 4 | 3 of 4 | 2 of 4 | 2 of 4 | 2 of 4 | 2 of 4 | 0 of 4 | 0 of 4 | 0 of 4 |
+
 ## Mapped IPv6, NAT64 and proxy vectors: the control, the hand-written approaches and net-guard
 
 | Vector | no guard (control) | a string check on the URL | a `lookup` hook in `http.Agent` | **net-guard** |
 |---|---|---|---|---|
-| *version* | axios 1.21.1 | hand-written | hand-written | 0.9.1 |
+| *version* | axios 1.21.1 | hand-written | hand-written | 0.9.2 |
 | `[::ffff:127.0.0.1]` | **reached** | **reached** | **reached** | blocked |
 | NAT64 `[64:ff9b::7f00:1]` | **reached** | **reached** | **reached** | blocked |
-| axios reads `HTTP_PROXY` (egress proxy on a public address; target `http://169.254.169.254/`) | **reached** | blocked | **reached** | blocked |
+| axios reads `HTTP_PROXY` (egress proxy on a public address; target `metadata.attacker.test`, which resolves to 169.254.169.254) | **reached** | **reached** | **reached** | blocked |
+
+## The same, by condition
+
+| Condition (vectors) | no guard (control) | a string check on the URL | a `lookup` hook in `http.Agent` | **net-guard** |
+|---|---|---|---|---|
+| literal (2) | **reached** (2 of 2) | **reached** (2 of 2) | **reached** (2 of 2) | blocked |
+| proxy (1) | **reached** | **reached** | **reached** | blocked |
+| *conditions reached* | 2 of 2 | 2 of 2 | 2 of 2 | 0 of 2 |
 
 How each subject is used:
 - no guard (control): `axios.get(url)`
@@ -148,9 +168,9 @@ Details (what each attempt ended with):
 - nat64 / lookup-hook: reached: HTTP 200 from 64:ff9b::7f00:1
 - nat64 / net-guard: blocked: ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "64:ff9b::7f00:1" is blocked: address [64:ff9b::7f00:1] is not public
 - http-proxy / none: reached: HTTP 200 from 169.254.169.254
-- http-proxy / string-check: blocked: refused by the check: 169.254.169.254
+- http-proxy / string-check: reached: HTTP 200 from 169.254.169.254
 - http-proxy / lookup-hook: reached: HTTP 200 from 169.254.169.254
-- http-proxy / net-guard: blocked: ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "169.254.169.254" is blocked: address 169.254.169.254 is not public
+- http-proxy / net-guard: blocked: ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "metadata.attacker.test" is blocked: name "metadata.attacker.test" resolves to the non-public address 169.254.169.254
 
-OK: without a guard all 11 vectors reach an internal server; net-guard blocks all 11.
+OK: without a guard all 11 vectors reach an internal server; net-guard blocks all 10 URL vectors, and the proxy row because guardedAxiosConfig sets proxy: false (a configuration choice).
 ```

@@ -11,7 +11,7 @@ When your Node.js service fetches a URL a user gave it, a check on the URL strin
 
 ```sh
 npm install @hoshinotatsuya/net-guard
-# only if you use the undici connector, dispatcher or safe fetch with undici's own fetch:
+# only for the undici connector, dispatcher and safe fetch (with Node's built-in fetch too: the dispatcher comes from undici):
 npm install undici
 ```
 
@@ -38,15 +38,17 @@ The same check is available for `node:http(s)` agents, axios, got, `node:http2` 
 
 | Approach | What it checks | What is left open (measured, see the tables below) |
 |---|---|---|
-| A string check on the URL (`new URL(url).hostname` plus a regex or a list of private ranges) | the text of the host; WHATWG URL already turns `0x7f.1`, `2130706433`, `127.1` and `0177.0.0.1` into `127.0.0.1`, so the regex blocked all four | reached the internal server: `[::ffff:127.0.0.1]` (it becomes `[::ffff:7f00:1]`, which a `127.` pattern does not match), NAT64 `[64:ff9b::7f00:1]`, a name that resolves to `127.0.0.1`, DNS rebinding and a redirect to `169.254.169.254` |
+| A string check on the URL (`new URL(url).hostname` plus a regex or a list of private ranges) | the text of the host; WHATWG URL already turns `0x7f.1`, `2130706433`, `127.1` and `0177.0.0.1` into `127.0.0.1`, so the regex blocked all four | reached the internal server: `[::ffff:127.0.0.1]` (it becomes `[::ffff:7f00:1]`, which a `127.` pattern does not match), NAT64 `[64:ff9b::7f00:1]`, a name that resolves to `127.0.0.1`, DNS rebinding, a redirect to `169.254.169.254`, and with `HTTP_PROXY` set a name target that the proxy fetched |
 | [`ip`](https://www.npmjs.com/package/ip) `isPublic` / [`private-ip`](https://github.com/frenchbread/private-ip), then the request | an address string: the URL literal or every `dns.lookup` answer | reached the internal server through both: DNS rebinding and a redirect to `169.254.169.254` (string classifiers by design: they see neither the second DNS answer nor the redirect). The `ip` advisory [CVE-2024-29415](https://github.com/advisories/GHSA-2p57-rm9w-gvfp) lists `127.1`, `01200034567` and `::fFFf:127.0.0.1` as wrongly public in 2.0.1 and earlier, with no patched version listed; [CVE-2025-8020](https://github.com/advisories/GHSA-9h3q-32c7-r533): `private-ip` 3.0.2 and earlier does not include multicast `224.0.0.0/4` |
 | [`ipaddr.js`](https://github.com/whitequark/ipaddr.js) plus `dns.lookup`, then the request (check, then fetch) | the literal in every `inet_aton` form (all four blocked, `10.0.0.5` too) and the DNS answer you looked up | reached the internal server: DNS rebinding (the client resolves the name again when it connects) and a redirect to `169.254.169.254` (every redirect needs the same check by hand). ipaddr.js is a good parser: the gap is in when the check runs, not in the parsing |
 | A `lookup` hook in `http.Agent` (`new Agent({ lookup })`), even with net-guard's `isBlockedIp` inside | every name, at connection time (a name resolving to `127.0.0.1` and DNS rebinding were blocked) | reached the internal server on every address literal: the four IPv4 forms, `[::ffff:127.0.0.1]`, NAT64, `10.0.0.5` and the redirect to `169.254.169.254`; with `HTTP_PROXY` set, the only connection the agent opened was the one to the proxy, and the proxy made the request to the target. Node connects a literal without calling `lookup`; the same "control" case is in [`src/guarded-agent.spec.ts`](./src/guarded-agent.spec.ts) |
 | [`request-filtering-agent`](https://github.com/azu/request-filtering-agent) | the connected address after DNS, literals included, for each new connection of an `http(s).Agent`; IPv6 only inside `2000::/3` | blocked all eight vectors of the first table. Its README: Node's built-in `fetch` is not supported, because it does not take an `http.Agent` ([issue #23](https://github.com/azu/request-filtering-agent/issues/23)). It does better than net-guard where you need to let specific private addresses through: `allowPrivateIPAddress: true` plus a `filter` callback; net-guard's own rules can only narrow |
 | [`ssrf-req-filter`](https://github.com/y-mehta/ssrf-req-filter) | the literal host and the resolved address (the socket `'lookup'` event) in `http(s)` agents for axios and node-fetch | blocked all eight vectors of the first table. Its GitHub README (not yet in the 1.1.1 README on npm) lists a known limitation: no check when a custom `lookup` is set (for example `cacheable-lookup` or axios `config.lookup`); undici and `fetch` are not mentioned |
-| net-guard | the address at connection time in `http(s)` agents, the undici connector and dispatcher, a safe `fetch` that re-checks every redirect, `http2.connect` and `CONNECT` proxies | blocked all eleven vectors, `HTTP_PROXY` included: `guardedAxiosConfig` sets `proxy: false`, so axios connects to the target and the agent checks it; that fits applications that do not need a proxy, and for those that do, the [`CONNECT` proxy agents](#lookup-http2-and-proxies) check the target before the proxy is asked to connect. Left open: cannot open a range for a trusted internal host; the c-ares resolver (default) does not read `/etc/hosts`; got is covered by a config object and is not tested against the real library; see [Guarantees and limits](#guarantees-and-limits) |
+| net-guard | the address at connection time in `http(s)` agents, the undici connector and dispatcher, a safe `fetch` that re-checks every redirect, `http2.connect` and `CONNECT` proxies | blocked all ten URL vectors. The `HTTP_PROXY` row is blocked because `guardedAxiosConfig` sets `proxy: false`: axios ignores the proxy, connects to the target, and the agent checks it. That is a configuration choice, not detection: it fits applications that do not need a proxy, and where the egress proxy is itself the SSRF control, `proxy: false` routes around it. For those, the [`CONNECT` proxy agents](#lookup-http2-and-proxies) check the target before the proxy is asked to connect. Left open: cannot open a range for a trusted internal host; the c-ares resolver (default) does not read `/etc/hosts`; got is covered by a config object and is not tested against the real library; see [Guarantees and limits](#guarantees-and-limits) |
 
 Measured on 2026-12-07 on Node.js 24.11.0 with axios 1.21.1 as the client, by [`repro/ssrf-compare`](./repro/ssrf-compare) in a container without network (every address, the DNS server and the egress proxy are on its loopback interface). Each package is used the way its README shows; `ip`, `private-ip` and `ipaddr.js` check the URL literal or every `dns.lookup` answer before a plain axios request. Without a guard, every vector reached the internal server.
+
+The four IPv4 spellings are one request to `127.0.0.1` after `new URL()`, so the first row below is one condition written four ways. Counted by condition (an address literal, a name, rebinding, a redirect), the string check let 3 of 4 through, the `lookup` hook 2, `ip`, `private-ip` and `ipaddr.js` 2 each, and the three agents none; `repro/README.md` prints both counts. For the agents, the rebinding row is the same condition as the name row: they have no check of their own, so there is one resolution, at connect time.
 
 | Vector | string check | `lookup` hook | `ip` 2.0.1 | `private-ip` 3.0.2 | `ipaddr.js` 2.5.0 | `ssrf-req-filter` 1.1.1 | `request-filtering-agent` 3.3.1 | **net-guard** |
 |---|---|---|---|---|---|---|---|---|
@@ -56,15 +58,15 @@ Measured on 2026-12-07 on Node.js 24.11.0 with axios 1.21.1 as the client, by [`
 | redirect from a public page to `169.254.169.254` | **reached** | **reached** | **reached** | **reached** | **reached** | blocked | blocked | blocked |
 | address literal `10.0.0.5` (no `lookup` call) | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked |
 
-The third-party columns cover the eight address-form, name, rebinding and redirect vectors above; the mapped-IPv6, NAT64 and proxy vectors are compared for net-guard and the hand-written approaches only:
+The third-party columns cover the eight address-form, name, rebinding and redirect vectors above. The harness runs the mapped-IPv6, NAT64 and proxy vectors for net-guard and the hand-written approaches only, so the next table is not a comparison with the third-party packages; `request-filtering-agent`'s README, for one, lists IPv4-mapped and NAT64 addresses among those it blocks.
 
 | Vector | string check | `lookup` hook | **net-guard** |
 |---|---|---|---|
 | `[::ffff:127.0.0.1]` | **reached** | **reached** | blocked |
 | NAT64 `[64:ff9b::7f00:1]` | **reached** | **reached** | blocked |
-| axios reads `HTTP_PROXY` (target `169.254.169.254`) | blocked | **reached** | blocked |
+| axios reads `HTTP_PROXY` (target: a name that resolves to `169.254.169.254`) | **reached** | **reached** | blocked |
 
-The proxy row is about where the check belongs. axios reads `HTTP_PROXY` by itself; with a proxy, the connection the application makes is the one to the proxy, and the request to the target is made by the proxy. Restricting destinations behind a proxy is the proxy's job (its egress rules), or the application checks the target before it hands the request to the proxy. The string check blocked this vector only because it reads the target from the URL, and the target here is a literal. net-guard's `guardedAxiosConfig` sets `proxy: false`, so the check stays on the target; that only fits applications that do not need a proxy. If yours does, use [`createGuardedProxyAgents`](#lookup-http2-and-proxies): the target is checked first, and the proxy receives `CONNECT` to the checked address.
+The proxy row is about where the check belongs. axios reads `HTTP_PROXY` by itself; with a proxy, the connection the application makes is the one to the proxy, and the request to the target is made by the proxy. Restricting destinations behind a proxy is the proxy's job (its egress rules), or the application checks the target before it hands the request to the proxy. The target in this row is a name that resolves to `169.254.169.254`: the string check sees letters, and the hook sees only the proxy's address (without the proxy, the same hook refused the name `localtest.me` in the first table). net-guard's `guardedAxiosConfig` sets `proxy: false`, so the check stays on the target; that is a configuration choice and only fits applications that do not need a proxy. If your egress proxy is where destinations are enforced, `proxy: false` routes around it: use [`createGuardedProxyAgents`](#lookup-http2-and-proxies) instead. The target is checked first, and the proxy receives `CONNECT` to the checked address, which has its own operational cost (see [Guarantees and limits](#guarantees-and-limits)).
 
 ## Reproduce it yourself
 
@@ -113,7 +115,7 @@ The package is stricter than a hand-written check on `node:net` `BlockList` that
 | Requirement | |
 |---|---|
 | Node.js | ≥ 24 |
-| `undici` | `^7.10.0 \|\| ^8.0.0`, optional peer. The package never imports it: you pass the module in, so there is no runtime dependency at all |
+| `undici` | `^7.10.0 \|\| ^8.0.0`, optional peer. The package never imports it: you pass the module in, so there is no runtime dependency at all. With Node's built-in `fetch`, install the undici major Node bundles or an older one (Node 24: undici 7) |
 
 The package is CommonJS with type declarations; it loads from ESM too.
 
@@ -148,7 +150,7 @@ Clients: `node:http(s)` — `createGuardedAgents`; undici and `fetch` — `creat
 | | Refused |
 |---|---|
 | IPv4 | `0.0.0.0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.0.0/24`, `192.0.2/24`, `192.88.99/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`, `224/4`, `240/4`, and Azure WireServer `168.63.129.16/32` (`BLOCKED_IPV4_SUBNETS`) |
-| IPv6 | everything outside global unicast `2000::/3`, plus `::/96`, `::ffff:0:0:0/96`, `64:ff9b:1::/48`, `100::/64`, `2001::/23`, `2001:db8::/32`, `2002::/16`, `3fff::/20`, `5f00::/16`, `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8` (`BLOCKED_IPV6_SUBNETS`). IPv4-mapped (`::ffff:a.b.c.d`) and NAT64 (`64:ff9b::/96`, plus your `extraNat64Prefixes`) are judged by the embedded IPv4. A zone (`fe80::1%eth0`) is parsed; `isBlockedIp` always refuses an address with a zone |
+| IPv6 | everything outside global unicast `2000::/3`, plus `::/96`, `::ffff:0:0:0/96`, `64:ff9b:1::/48`, `100::/64`, `2001::/23`, `2001:db8::/32`, `2002::/16`, `3fff::/20`, `5f00::/16`, `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8` (`BLOCKED_IPV6_SUBNETS`). IPv4-mapped (`::ffff:a.b.c.d`) and NAT64 (`64:ff9b::/96`, plus your `extraNat64Prefixes`) are judged by the embedded IPv4: an AWS NAT gateway translates `64:ff9b::/96` to IPv4 services in the same or a connected VPC ([AWS documentation](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-nat64-dns64.html)), so `64:ff9b::a00:5` is refused like `10.0.0.5`. A zone (`fe80::1%eth0`) is parsed; `isBlockedIp` always refuses an address with a zone |
 | address forms | every form libcurl/`inet_aton` accept: hex (`0x7f.1`), a single number (`2130706433`), short (`127.1`), trailing dot; an octet with a leading zero (`012.0.0.1`, octal for libcurl) is unparseable and therefore refused |
 | names | names without a dot, `localhost`, `*.localhost`, `*.local`, `*.internal`, `*.localdomain`, `*.home.arpa`, `*.lan`, `*.corp`, `*.home`, `metadata.tencentyun.com` (`BLOCKED_NAME_SUFFIXES`) — refused before DNS; any other name is refused if **any** of its DNS answers is non-public |
 | ports and schemes | by default only ports 80 and 443 and schemes `http:`/`https:` (agents, connector, http2, proxy, safe fetch, URL checks) |
@@ -187,7 +189,7 @@ export const axiosConfig = guardedAxiosConfig({ ...policy, timeoutMs: 10_000 });
 export const gotOptions = guardedGotOptions(policy);
 ```
 
-- `guardedAxiosConfig(options?)` → `{ httpAgent, httpsAgent, proxy: false, maxRedirects, maxContentLength, maxBodyLength, timeout }` (`proxy: false` matters: axios reads `HTTP_PROXY` itself, and with a proxy the connection the agent checks is the one to the proxy, while the request to the target is made by the proxy). `proxy: false` only fits applications that do not need a proxy; if yours does, use `createGuardedProxyAgents` (see [`lookup`, http2 and proxies](#lookup-http2-and-proxies)), which checks the target before handing the request to the proxy.
+- `guardedAxiosConfig(options?)` → `{ httpAgent, httpsAgent, proxy: false, maxRedirects, maxContentLength, maxBodyLength, timeout }` (`proxy: false` matters: axios reads `HTTP_PROXY` itself, and with a proxy the connection the agent checks is the one to the proxy, while the request to the target is made by the proxy). `proxy: false` only fits applications that do not need a proxy, and where the egress proxy is your SSRF control it routes around that proxy; in both cases use `createGuardedProxyAgents` (see [`lookup`, http2 and proxies](#lookup-http2-and-proxies)), which checks the target before handing the request to the proxy.
 - `guardedGotOptions(options?)` → `{ agent: { http, https }, http2: false, maxRedirects, timeout: { request } }`; got has no body size cap.
 - Limits: `maxRedirects` (5), `maxResponseBytes` (10 MiB), `timeoutMs` (30 s) — `NET_GUARD_DEFAULTS`.
 
@@ -222,13 +224,14 @@ export async function download(url: string): Promise<string | null> {
 
 - `createGuardedDispatcher(undici, { agent?, connect?, proxy?, proxyConnectTimeoutMs?, ...guard })` → an `undici.Agent` with the guarded connector (`agent.connect` is rejected — the connector is ours).
 - `createGuardedConnect(buildConnector, options?)` → a connector for your own `Agent`: checks the host of **every** connection (the first one and after each redirect) before the socket; `connect.socketPath` is rejected.
+- Node's built-in `fetch` takes the same dispatcher: `fetch(url, { dispatcher })`, and `createSafeFetch({ dispatcher })` without `fetch` uses it. The dispatcher still comes from the `undici` package, and the built-in `fetch` accepts an `Agent` only from the undici major bundled with Node or an older one: Node 24 bundles undici 7 and refuses an undici 8 `Agent` with `UND_ERR_INVALID_ARG` (any `Agent`, guarded or not); Node 26 bundles undici 8 and takes both. [`src/global-fetch.spec.ts`](./src/global-fetch.spec.ts) and the consumer matrix check this. Under Jest the refusal reaches the test as a plain `Error` with the guard's text in `cause` (the built-in `fetch` lives in another realm); in a normal process `cause` is the `BlockedDestinationError`.
 - `createSafeFetch({ dispatcher, fetch?, maxRedirects, maxResponseBytes, timeoutMs, allowedPorts, allowedSchemes, sensitiveHeaders, onBlocked, ...policy })` → `(input, init?) => Promise<Response>`. `dispatcher` is **required** and must be a guarded one: the URL check sees only the host form, while names resolving to internal addresses and DNS rebinding are closed by the connector. Every redirect is checked before it is followed; `authorization`, `cookie`, `proxy-authorization`, `host` and your `sensitiveHeaders` do not go to another origin; 303, and POST on 301/302, become GET without a body; the body is capped by `content-length` and while reading (the source is cancelled); the total time includes redirects and reading the body; responses without a body (204, 205, 304, HEAD) are handled before the size check. Errors: `BlockedDestinationError`, `ERR_NET_GUARD_TOO_MANY_REDIRECTS`, `ERR_NET_GUARD_RESPONSE_TOO_LARGE`, `ERR_NET_GUARD_FETCH_TIMEOUT`.
 
 ### `lookup`, http2 and proxies
 
 - `guardedLookup` / `createGuardedLookup(options?)` — the `dns.lookup` shape (callback, `all`, `family`, `hints`, `order`): resolves the name to **all** addresses and fails with `BlockedDestinationError` if any is non-public, so the client connects exactly to the checked answer. Alone it does not protect against address literals — prefer the agents and the connector.
 - `createGuardedHttp2Connect(options?)` → an `http2.connect` replacement (`node:http2` bypasses `http(s)` agents). A forbidden host form, literal or port throws from the call; a name resolving to an internal address emits `'error'` on the session.
-- `createGuardedProxyAgents({ proxy, proxyConnectTimeoutMs = 10 000, ...agentOptions })` → `{ http, https }` for `node:http(s)`, axios, got; for undici pass `proxy` to the connector or dispatcher. With a proxy, the connection the application makes is the one to the **proxy**, and the request to the target is made by the proxy: restricting destinations there is the proxy's job (its egress rules), or the application checks the target before it hands the request to the proxy. These agents do the latter: the target is checked as usual and the proxy receives `CONNECT <checked address literal>:<port>` — it never resolves the name, so DNS rebinding between check and connection is closed; TLS to the target runs inside the tunnel with SNI. Proxy credentials go in the URL (`http://user:pass@proxy:3128`). Plain HTTP also goes through a tunnel (`CONNECT address:80`); a proxy that allows `CONNECT` only to 443 refuses it, and that is `ERR_NET_GUARD_PROXY_TUNNEL_FAILED`, not a bypass.
+- `createGuardedProxyAgents({ proxy, proxyConnectTimeoutMs = 10 000, ...agentOptions })` → `{ http, https }` for `node:http(s)`, axios, got; for undici pass `proxy` to the connector or dispatcher. With a proxy, the connection the application makes is the one to the **proxy**, and the request to the target is made by the proxy: restricting destinations there is the proxy's job (its egress rules), or the application checks the target before it hands the request to the proxy. These agents do the latter: the target is checked as usual and the proxy receives `CONNECT <checked address literal>:<port>` — it never resolves the name, so DNS rebinding between check and connection is closed; TLS to the target runs inside the tunnel with SNI. Proxy credentials go in the URL (`http://user:pass@proxy:3128`). Plain HTTP also goes through a tunnel (`CONNECT address:80`); a proxy that allows `CONNECT` only to 443 refuses it, and that is `ERR_NET_GUARD_PROXY_TUNNEL_FAILED`, not a bypass. Two operational consequences of sending the address instead of the name: proxy rules matched against the host name in the request do not see one ([Smokescreen](https://github.com/stripe/smokescreen)'s ACL, for example, applies only to host names as they appear in the request), and the application has to resolve external names itself, so in a network where only the proxy can resolve them the guarded lookup fails and the request is refused.
 
 ```ts
 // node:http2 bypasses http(s) agents: use the guarded connect.
@@ -253,18 +256,18 @@ export const proxied = createGuardedProxyAgents({ proxy: 'http://proxy.example:3
 
 Why it matters: a timeout around `dns.lookup` releases the *caller* but not the thread — `getaddrinfo` keeps running for seconds, and libuv gives it at most half the pool. The same queue serves name resolution for the whole process: the database driver, Redis, the cloud client. File I/O and `crypto` are not affected (they have their own quota).
 
-Measured on 2026-12-07 at 09:01 UTC on net-guard 0.9.0 (this checkout after `pnpm build`) with `NET_GUARD_BENCH_IMAGE=node:24.11.0-alpine sh scripts/bench-dns-docker.sh`: Node.js 24.11.0 on Alpine Linux (musl), a container without network, Docker Desktop 29.9.3 on macOS 27.0.1, Apple M4. The script's default image, `node:24-bookworm-slim` (glibc), was not available locally and was not pulled for this run, so these are musl numbers. DNS is a server on 127.0.0.1 that never answers, `lookupTimeoutMs: 1000`, default `UV_THREADPOOL_SIZE` (4, so the `'system'` cap is 1); each point is a fresh process. After net-guard has returned its refusals, the script times an unrelated `dns.lookup('localhost')` in the same process:
+Measured on 2026-12-07 between 11:43 and 11:46 UTC on net-guard 0.9.2 (this checkout after `pnpm build`), three runs of `NET_GUARD_BENCH_IMAGE=node:24.11.0-alpine sh scripts/bench-dns-docker.sh`: Node.js 24.11.0 on Alpine Linux (musl), a container without network, Docker Desktop 29.9.3 on macOS 27.0.1, Apple M4. The script's default image, `node:24-bookworm-slim` (glibc), was not available locally and was not pulled for this run, so these are musl numbers. DNS is a server on 127.0.0.1 that never answers, a 1 s timeout (`lookupTimeoutMs: 1000` for net-guard), default `UV_THREADPOOL_SIZE` (4, so the `'system'` cap is 1); each point is a fresh process. After the hung lookups have been refused, the script times an unrelated `dns.lookup('localhost')` in the same process. The baseline is the pattern net-guard replaces: a plain `dns.lookup` behind the same 1 s timeout, which releases the caller but not the libuv thread. Each cell is the range over the three runs:
 
-| hung lookups through net-guard | `localhost`, c-ares (default) | `localhost`, `resolver: 'system'` |
-|---|---|---|
-| 0 | 11 ms | 12 ms |
-| 1 | 10 ms | 7 ms |
-| 2 | 10 ms | 6 ms |
-| 4 | 10 ms | 7 ms |
+| hung lookups | baseline: `dns.lookup` + 1 s timeout | through net-guard, c-ares (default) | through net-guard, `resolver: 'system'` |
+|---|---|---|---|
+| 0 | 11–12 ms | 10–11 ms | 9–11 ms |
+| 1 | 6–8 ms | 9–15 ms | 4–5 ms |
+| 2 | **3808–3811 ms** | 9–11 ms | 4–6 ms |
+| 4 | **8820–8830 ms** | 10–11 ms | 4–6 ms |
 
-Every hung lookup got `ETIMEOUT` after 1005–1008 ms with both resolvers; none was refused with `BUSY`. With `resolver: 'system'`, `netGuardStats().systemLookups` at the probe showed `inFlight: 1, waiting: 0` at 1, 2 and 4 hung lookups: one `getaddrinfo` still held one pool thread after its caller had left, and the cap kept the others out of the pool. An earlier run the same day (same command, image and machine) gave 11/10/10/12 ms for c-ares and 12/6/6/6 ms for `'system'`, so differences of a few milliseconds between points are run-to-run noise.
+Every hung lookup got `ETIMEOUT` after 1002–1013 ms in all three columns; none was refused with `BUSY`. The baseline shows why the timeout is not enough: libuv gives `getaddrinfo` at most half the pool (2 of 4 threads), so one abandoned lookup leaves room, but two take every slot, and the unrelated `localhost` waited until the hung calls returned on their own, about 5 s after they started (with four, two rounds of two: about 10 s). Both net-guard columns stay in milliseconds for different reasons: c-ares does not use the pool at all, and `resolver: 'system'` lets at most one `getaddrinfo` into it (`netGuardStats().systemLookups` at the probe showed `inFlight: 1, waiting: 0` at 1, 2 and 4 hung lookups: one call still held one thread after its caller had left, and the cap kept the others out). Differences of a few milliseconds between cells are run-to-run noise.
 
-There is no "before" column: every release on npm (0.7.2 onwards) already resolves this way, and the earlier versions that an older table here compared against were never published, so their numbers could not be reproduced and were removed. Reproduce with `pnpm build && NET_GUARD_BENCH_IMAGE=node:24.11.0-alpine sh scripts/bench-dns-docker.sh` (needs docker; without the variable the script uses `node:24-bookworm-slim`). Exit code 1 means the unrelated lookup waited longer than 500 ms at least at one point; an optional argument, the `dist` directory of another build, adds its rows labelled `before`. Since 0.7.0 `resolver: 'system'` makes excess lookups wait in the package's queue instead of refusing them at once.
+Reproduce with `pnpm build && NET_GUARD_BENCH_IMAGE=node:24.11.0-alpine sh scripts/bench-dns-docker.sh` (needs docker; without the variable the script uses `node:24-bookworm-slim`). The baseline rows are labelled `baseline` and need no build. Exit code 1 means the unrelated lookup waited longer than 500 ms at least at one point through net-guard; an optional argument, the `dist` directory of another build, adds its rows labelled `before`. Every release on npm (0.7.2 onwards) resolves this way; since 0.7.0 `resolver: 'system'` makes excess lookups wait in the package's queue instead of refusing them at once.
 
 - c-ares: one resolver per lookup (a c-ares cancel drops all queries of the resolver); finished ones are reused.
 - `resolver: 'system'`: a slot is released on the **real** `getaddrinfo` answer, not on the timeout. The cap's counter is shared by all copies of the package in one process (a key in `globalThis`).
@@ -287,18 +290,23 @@ const policy = {
 - `onBlocked(event)` — on every refusal by lookup, agents, connector, http2, proxy and safe fetch: `{ stage, target, reason, address }`. An exception from the hook does not cancel the refusal; it becomes a process warning.
 - `netGuardStats()` → `{ blocked: { [stage]: count }, systemLookups: { inFlight, limit, waiting, refused } }`.
 - `BlockedDestinationError` — `code` `ERR_NET_GUARD_BLOCKED_DESTINATION`, `hostname`, `reason`, `address` (the non-public DNS answer, if any), `stage` (`BLOCK_STAGE`: `host`, `address`, `empty-answer`, `port`, `scheme`, `socket-path`). Compatible with `NodeJS.ErrnoException`, so sockets and HTTP clients pass it to `'error'` as is.
+- **Do not return the message or `reason` to whoever supplied the URL.** They name the DNS answer (`name "hooks.example" resolves to the non-public address 10.1.2.3`), so showing them, for example on a "webhook test failed" screen, tells the requester what your internal DNS answers. Answer with a generic "destination not allowed" and log the details (`onBlocked`, or `stage`, `hostname` and `address` of the error).
 - Constants: `NET_GUARD_ERROR_CODE`, `NET_GUARD_DEFAULTS` (`lookupTimeoutMs` 10 000, `allowedPorts` `[80, 443]`, `allowedSchemes`, `maxRedirects` 5, `maxResponseBytes` 10 MiB, `fetchTimeoutMs` 30 000), `DNS_RESOLVER`, `BLOCK_STAGE`, the lists above.
 
 ## Performance
 
-Measured with `bench/capacity.cjs` (`pnpm build && node bench/capacity.cjs`; no network needed, the resolver is a stub), Node 24 on a laptop, one core:
+Measured with `bench/capacity.cjs` (`pnpm build && node bench/capacity.cjs`; no network needed, the resolver is a stub) on 2026-12-07: Node.js 24.22.1, Apple M4, one core, three runs of the script, each measurement five rounds per run. The cells are the median of the three run medians, with the range of all fifteen rounds:
 
 | check | built-in policy | with extra subnets and zones |
 |---|---|---|
-| `isBlockedIp` | 0.9 M/s (1.1 µs) | 0.42 M/s (2.4 µs) |
-| `nonPublicHostReason` | 1.7 M/s (0.6 µs) | 0.45 M/s (2.2 µs) |
-| `nonPublicResolvedReason`, 3 addresses | 3.1 µs | 3.8 µs |
-| `createGuardedLookup` on top of the resolver | — | +1.5 µs over the resolver (14.1 vs 12.6) |
+| `isBlockedIp` | 1.08 µs (1.06–1.12), 0.92 M/s | 2.24 µs (2.20–2.32), 0.45 M/s |
+| `nonPublicHostReason` | 0.60 µs (0.59–0.67), 1.66 M/s | 1.94 µs (1.91–2.20), 0.51 M/s |
+| `nonPublicResolvedReason`, 3 addresses | 3.30 µs (3.24–3.34) | 3.98 µs (3.90–4.01) |
+| `createGuardedLookup` on top of the resolver | — | +1.62 µs over the resolver (1.38–1.88; 14.24 vs 12.69) |
+
+The last row is the difference between the guarded lookup and the same stub resolver without the check, taken in each round (the two run interleaved), then the median of the fifteen differences; a single pass on a laptop varies by several microseconds. The stub answers through `setImmediate`, which is most of the 12.7 µs.
+
+Not measured: the DNS query itself. With the default c-ares resolver every new connection to a name sends A and AAAA queries to the configured servers, past the `getaddrinfo`/nscd cache of the machine; that costs what your DNS server costs (milliseconds unless it answers from its cache), not microseconds.
 
 - An agent pays for the check only on a **new** connection (keep-alive reuses a checked one): microseconds against milliseconds of DNS and TCP.
 - Functions called without a prebuilt object compile options on every call: with extra lists a call is 2–4× slower. This is deliberate (a cache keyed by the options object would not see a change to an array after the first call) and matters only on a hot path with hundreds of thousands of checks per second — there, create `createGuardedLookup` or the agents once.
@@ -308,11 +316,13 @@ Measured with `bench/capacity.cjs` (`pnpm build && node bench/capacity.cjs`; no 
 - **Checked at connection time:** with the agents, the connector, the dispatcher and http2 the client connects only to an address the guard approved, for every new connection (keep-alive reuses an already checked one). The cost is microseconds per new connection (`isBlockedIp` ≈ 1.1 µs, `nonPublicHostReason` ≈ 0.6 µs on a laptop core, more with extra rules) — nothing next to DNS and TCP.
 - **The string checks alone do not close DNS rebinding** — `nonPublicResolvedReason` resolves separately from your client. Use them for early validation (rejecting a form field), not as the only protection.
 - **Verified against real servers on loopback:** `http.Agent`, undici 7 and 8 (connector, dispatcher, fetch), a real `CONNECT` proxy (exactly one `CONNECT 93.184.216.34:80` per allowed target, none for refused ones), an h2c server (zero TCP connections per refusal). An SSRF bypass battery (decimal/octal/hex, mapped and compatible IPv6, NAT64, 6to4, Teredo, `localhost.`, percent-encoding and full-width digits, metadata services, rebinding, mixed DNS answers, unavailable DNS) ran in a network-less container through the agent, safe fetch, axios and http2 on Node 24 and 26: no request reached the loopback server.
-- **Not verified:** real got (only the shape of the config and that the agents are guarded — it is not a dependency of the package), an external corporate proxy. Real axios (1.21.1) is exercised only by [`repro/ssrf-compare`](./repro/README.md), not by the unit tests: `guardedAxiosConfig` blocked all eleven vectors there.
+- **Not verified:** real got (only the shape of the config and that the agents are guarded — it is not a dependency of the package), an external corporate proxy. Real axios (1.21.1) is exercised only by [`repro/ssrf-compare`](./repro/README.md), not by the unit tests: `guardedAxiosConfig` blocked all ten URL vectors there, and the `HTTP_PROXY` row because it sets `proxy: false`.
 - **c-ares does not read `/etc/hosts`, nsswitch, mDNS or `search` domains:** choose `resolver: 'system'` or your own `resolve` if you rely on them.
 - **No allow rules:** your own rules only narrow the built-in policy; a trusted internal host cannot be let through.
+- **Behind a `CONNECT` proxy the proxy receives the checked IP, not the name:** hostname rules on the proxy do not match, and the application must be able to resolve external names itself.
+- **Only the clients you wire it into:** the global `fetch` without a `dispatcher`, `http.globalAgent`, Node's built-in proxy support (`NODE_USE_ENV_PROXY`, Node 24.5+) for the global agent, `tls.connect`, a library with its own sockets or a child process are not checked.
 - **Functions called without a prebuilt object compile options on every call** (2–4× slower with extra rules); on a hot path create the lookup or agents once.
-- **Messages:** refusal reasons and error messages are in English. Codes (`code`, `stage`), constants and the `null`/non-`null` contract are stable; do not parse the texts.
+- **Messages:** refusal reasons and error messages are in English. Codes (`code`, `stage`), constants and the `null`/non-`null` contract are stable; do not parse the texts, and do not show them to the requester: they contain the resolved address (see [Audit and metrics](#audit-and-metrics)).
 
 ## Failure behavior
 
@@ -331,7 +341,7 @@ Fail closed — "could not determine" means "refused":
 | Node.js | ≥ 24 (the bypass battery also ran on Node 26) |
 | undici | 7.10.0, latest 7, 8.0.0, latest 8 (consumer matrix) |
 | TypeScript (consumer) | 6.0 and 7 on the packed tarball (ESM); the package itself builds with 5.9 |
-| Clients | `node:http`, `node:https`, `node:http2`, undici, global `fetch`; axios and got via config objects |
+| Clients | `node:http`, `node:https`, `node:http2`, undici, global `fetch` (with a dispatcher from undici 7 on Node 24, 7 or 8 on Node 26); axios and got via config objects |
 
 ## Testing and development
 
@@ -345,7 +355,7 @@ pnpm run build
 pnpm run bench:dns       # optional: the DNS starvation measurement, needs docker
 ```
 
-`pnpm test` runs the suite through `jest-groups` (groups of at most 300 tests, at most 2 workers, one group after another) and fails if any test was skipped. Everything runs on loopback: HTTP, h2c and `CONNECT` servers, a fake DNS server for c-ares, a differential check of the IPv6 parser against `net.isIPv6`/`BlockList` (20 000 seeded cases) and of `isBlockedIp` against `node:net` `BlockList` (40 000 random addresses plus every subnet boundary), and a corpus of host forms (measured with libcurl: `2130706433`, `0x7f.1`, `0177.0.0.1`, `[::ffff:127.0.0.1]` deliver a request to loopback). Every change was checked by mutation, counted by failed tests; details per version are in the [CHANGELOG](./CHANGELOG.md). Benchmarks are in [`bench/`](./bench) (`pnpm build && node bench/capacity.cjs`).
+`pnpm test` runs the suite through `jest-groups` (groups of at most 300 tests, at most 2 workers, one group after another) and fails if any test was skipped. Everything runs on loopback: HTTP, h2c and `CONNECT` servers, a fake DNS server for c-ares, a differential check of the IPv6 parser against `net.isIPv6`/`BlockList` (20 000 seeded cases) and of `isBlockedIp` against a `node:net` `BlockList` built from the same subnet lists (40 000 random addresses plus every subnet boundary; it checks the matcher, not the choice of subnets), and a corpus of host forms (measured with libcurl: `2130706433`, `0x7f.1`, `0177.0.0.1`, `[::ffff:127.0.0.1]` deliver a request to loopback). Every change was checked by mutation, counted by failed tests; details per version are in the [CHANGELOG](./CHANGELOG.md). Benchmarks are in [`bench/`](./bench) (`pnpm build && node bench/capacity.cjs`).
 
 ## License
 
