@@ -37,9 +37,10 @@ describe('createAllowRules: what is valid', () => {
         'http://models.internal:8443/',
         'http://[fd00:0::5]/',
         'http://[fd00::5]:80/',
+        'http://[fd00::5]:8080/',
         'not a url',
       ].map((url) => rules.match(url)),
-    ).toEqual(['models', 'models', 'models', null, null, 'v6', 'v6', null]);
+    ).toEqual(['models', 'models', 'models', null, null, 'v6', 'v6', null, null]);
   });
 
   it('#12 the default port is the same key: https://h and https://h:443', () => {

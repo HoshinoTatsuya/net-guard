@@ -260,6 +260,17 @@ describe.each(CLIENTS)('allow rules through %s', (_name, create) => {
     expect({ result, s4b: lab.counts.s4b }).toEqual({ result: 'blocked host models', s4b: 0 });
   });
 
+  it('#10b a rule without a port (the scheme default) does not admit the same host on another port', async () => {
+    const result = await open([
+      { origin: 'http://models.internal', addresses: ['127.0.0.1'], label: 'models-80' },
+    ]).get(`http://models.internal:${lab.port}/`);
+    expect({ result, s4: lab.counts.s4, events }).toEqual({
+      result: 'blocked host models-80',
+      s4: 0,
+      events: [],
+    });
+  });
+
   it('#11 the same host and port with another scheme is not admitted: a near miss names the rule', async () => {
     const result = await open([models()]).get(`https://models.internal:${lab.port}/`);
     expect({ result, s4: lab.counts.s4, s6: lab.counts.s6 }).toEqual({
