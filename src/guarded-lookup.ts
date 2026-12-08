@@ -1,6 +1,6 @@
 import type { LookupAddress, LookupOptions } from 'node:dns';
-
 import { createPolicyLookup } from './policy-lookup';
+import { refuseAllowOption } from './refuse-allow-option';
 import type { DnsResolverKind } from './types/dns-resolver-kind.type';
 import type { NetGuardPolicy } from './types/net-guard-policy.type';
 import type { OnBlocked } from './types/on-blocked.type';
@@ -66,12 +66,12 @@ export interface GuardedLookupOptions extends NetGuardPolicy {
  * `createGuardedHttp2Connect`.
  */
 export function createGuardedLookup(options: GuardedLookupOptions = {}): GuardedLookupFunction {
-  if ((options as { allow?: unknown }).allow !== undefined) {
-    throw new Error(
-      'createGuardedLookup: allow rules need the scheme and port of the connection, which a bare lookup does not see; ' +
-        'pass allow to the agents (createGuardedAgents), the undici connector or dispatcher, http2 or the proxy agents',
-    );
-  }
+  refuseAllowOption(
+    options,
+    'createGuardedLookup',
+    'allow rules need the scheme and port of the connection, which a bare lookup does not see; ' +
+      'pass allow to the agents (createGuardedAgents), the undici connector or dispatcher, http2 or the proxy agents',
+  );
   return createPolicyLookup(options);
 }
 

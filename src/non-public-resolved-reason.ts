@@ -1,9 +1,11 @@
 import { classifyHost, hostPortMode } from './classify-host';
 import { compilePolicy } from './compile-policy';
+import { CHECK_ONLY } from './constants/check-only.constant';
 import { isBlockedAddress } from './is-blocked-ip';
 import { lookupTimeoutMs } from './lookup-timeout-ms';
 import { pickResolve } from './pick-resolve';
 import { raceHostLookup } from './race-host-lookup';
+import { refuseAllowOption } from './refuse-allow-option';
 import { resolveWithin } from './resolve-within';
 import type { HostLookup } from './types/host-lookup.type';
 import type { NonPublicHostOptions } from './types/net-guard-policy.type';
@@ -33,6 +35,7 @@ export async function nonPublicResolvedReason(
   lookup?: HostLookup,
   options?: NonPublicHostOptions,
 ): Promise<string | null> {
+  refuseAllowOption(options, 'nonPublicResolvedReason', CHECK_ONLY);
   const policy = compilePolicy(options);
   const timeoutMs = lookupTimeoutMs(options?.lookupTimeoutMs);
   // A typo in the resolver choice is an exception even with a custom lookup.

@@ -1,10 +1,12 @@
 import type { CompiledPolicy } from './compile-policy';
 import { compilePolicy } from './compile-policy';
+import { CHECK_ONLY } from './constants/check-only.constant';
 import { IP_ADDRESS } from './constants/ip-address.constant';
 import { IPV6_EMBEDDED_IPV4 } from './constants/ipv6-embedded-ipv4.constant';
 import { inSubnet } from './in-subnet';
 import { parseIpv4 } from './parse-ipv4';
 import { parseIpv6 } from './parse-ipv6';
+import { refuseAllowOption } from './refuse-allow-option';
 import type { NetGuardPolicy } from './types/net-guard-policy.type';
 
 const BRACKETS = /^\[(.*)\]$/;
@@ -62,5 +64,6 @@ export function isBlockedAddress(address: string, policy: CompiledPolicy): boole
  * `policy`: extra subnets on top of the built-in ones (the built-in ones are never removed).
  */
 export function isBlockedIp(address: string, policy?: NetGuardPolicy): boolean {
+  refuseAllowOption(policy, 'isBlockedIp', CHECK_ONLY);
   return isBlockedAddress(address, compilePolicy(policy));
 }

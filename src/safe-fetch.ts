@@ -9,6 +9,7 @@ import { TIMER } from './constants/timer.constant';
 import { limitResponseBody } from './limit-response-body';
 import { netGuardError } from './net-guard-error';
 import { redirectInit } from './redirect-init';
+import { refuseAllowOption } from './refuse-allow-option';
 import { reportBlocked } from './report-blocked';
 import { requireInteger } from './require-integer';
 import type { FetchLike } from './types/fetch-like.type';
@@ -49,6 +50,11 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
         'the host form, while a name resolving to an internal address and DNS rebinding are closed by the connection connector',
     );
   }
+  refuseAllowOption(
+    options,
+    'createSafeFetch',
+    'the safe fetch takes the allow rules from its dispatcher: pass allow to createGuardedDispatcher',
+  );
   // The allow rules come from the dispatcher (createGuardedDispatcher records them), so the URL check
   // and the connector cannot disagree. A foreign dispatcher carries none: allowed origins are then
   // refused by form, which fails closed.

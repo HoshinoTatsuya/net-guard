@@ -6,6 +6,7 @@ import { connect as tlsConnect } from 'node:tls';
 import { createConnectionGuard } from './connection-guard';
 import type { ConnectionGuardOptions } from './connection-guard-options';
 import { DEFAULT_PORT } from './constants/default-port.constant';
+import { HTTP2_SOCKET_OPTIONS } from './constants/http2-socket-options.constant';
 import { IP_ADDRESS_SYNTAX } from './constants/ip-address-syntax.constant';
 import type { GuardedHttp2Connect } from './types/guarded-http2-connect.type';
 
@@ -33,10 +34,26 @@ export type { GuardedHttp2Connect } from './types/guarded-http2-connect.type';
  * a new target means a new call, and it is checked. What the guard does not see is what
  * the checked server itself does with a foreign `:authority` (a reverse proxy behind it);
  * the same holds for `Host` in HTTP/1.1.
+ *
+ * `path`, `socketPath` or `socket` in the session options is an exception from the call: they
+ * would connect to a unix socket or reuse an open socket without the host check.
  */
 export function createGuardedHttp2Connect(options: ConnectionGuardOptions = {}): GuardedHttp2Connect {
   const guard = createConnectionGuard(options, 'http2', 'createGuardedHttp2Connect');
   return (authority, sessionOptions = {}, listener) => {
+    // One copy, read once: the keys checked below are the keys the session is built with.
+    const session: Record<string, unknown> = { ...sessionOptions };
+    // These options reach `tls.connect` through the connection options and connect it to a unix
+    // socket (`path`) or wrap an already open socket (`socket`): the host, the lookup and the
+    // allow rules would never be consulted.
+    for (const key of HTTP2_SOCKET_OPTIONS) {
+      if (session[key] !== undefined) {
+        throw new Error(
+          `createGuardedHttp2Connect: the session option ${key} connects without the host check; ` +
+            'the guard does not apply to such a connection',
+        );
+      }
+    }
     const url = authority instanceof URL ? authority : new URL(authority);
     const https = url.protocol === 'https:';
     const defaultPort = https ? DEFAULT_PORT.https : DEFAULT_PORT.http;
@@ -53,7 +70,7 @@ export function createGuardedHttp2Connect(options: ConnectionGuardOptions = {}):
     return http2Connect(
       url,
       {
-        ...sessionOptions,
+        ...session,
         // The name is resolved by the guarded lookup: an internal address gives a session 'error' before connecting.
         createConnection: (_url: URL, connectOptions: SecureClientSessionOptions) =>
           https

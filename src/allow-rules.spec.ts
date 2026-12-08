@@ -390,4 +390,60 @@ describe('allow rules through the http agent: forms only a raw request can carry
     }).toEqual({ match16: 'models', match17: null, s4: 1 });
     agents.http.destroy();
   });
+
+  it.each([
+    ['0.0.0.0', '127.0.0.1 (s4)'],
+    ['::', '::1 (s6)'],
+  ])(
+    'a literal rule on %s (a bind address) is refused at construction: the OS connects it to %s',
+    async (address) => {
+      const origin = address.includes(':')
+        ? `http://[${address}]:${lab.port}`
+        : `http://${address}:${lab.port}`;
+      let refusal: string | null = null;
+      let allow: ReturnType<typeof createAllowRules> | undefined;
+      try {
+        allow = createAllowRules([{ origin, label: 'bind' }]);
+      } catch (error) {
+        refusal = (error as Error).message;
+      }
+      // Whatever construction did, the client must not reach a loopback server through this host.
+      const agents = createGuardedAgents(allow === undefined ? {} : { allow });
+      const result = await raw(agents.http, address, lab.port);
+      agents.http.destroy();
+      expect({ refusal, result, counts: lab.counts }).toEqual({
+        refusal: expect.stringContaining('which is not a destination'),
+        result: 'blocked host -',
+        counts: { s4: 0, s6: 0, s4b: 0, tls: 0 },
+      });
+    },
+  );
+
+  it('a rule on a host of dots only is refused at construction; the host is refused before DNS', async () => {
+    const asked: string[] = [];
+    let refusal: string | null = null;
+    let allow: ReturnType<typeof createAllowRules> | undefined;
+    try {
+      allow = createAllowRules([{ origin: `http://.:${lab.port}`, addresses: ['127.0.0.1'], label: 'dots' }]);
+    } catch (error) {
+      refusal = (error as Error).message;
+    }
+    // A resolver that would answer the empty name with the loopback server, were it ever asked.
+    const agents = createGuardedAgents({
+      ...(allow === undefined ? {} : { allow }),
+      allowedPorts: 'any',
+      resolve: (hostname, _options, callback) => {
+        asked.push(hostname);
+        setImmediate(() => callback(null, [{ address: '127.0.0.1', family: 4 }]));
+      },
+    });
+    const results = [await raw(agents.http, '.', lab.port), await raw(agents.http, '..', lab.port)];
+    agents.http.destroy();
+    expect({ refusal, results, asked, s4: lab.counts.s4 }).toEqual({
+      refusal: expect.stringContaining('the host does not parse'),
+      results: ['blocked host -', 'blocked host -'],
+      asked: [],
+      s4: 0,
+    });
+  });
 });

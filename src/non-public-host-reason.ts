@@ -1,5 +1,7 @@
 import { classifyHost, hostPortMode } from './classify-host';
 import { compilePolicy } from './compile-policy';
+import { CHECK_ONLY } from './constants/check-only.constant';
+import { refuseAllowOption } from './refuse-allow-option';
 import type { NonPublicHostOptions } from './types/net-guard-policy.type';
 
 /**
@@ -22,5 +24,6 @@ import type { NonPublicHostOptions } from './types/net-guard-policy.type';
  * is caught by `nonPublicResolvedReason`, `guardedLookup` or the connection address check.
  */
 export function nonPublicHostReason(host: string, options?: NonPublicHostOptions): string | null {
+  refuseAllowOption(options, 'nonPublicHostReason', CHECK_ONLY);
   return classifyHost(host, compilePolicy(options), hostPortMode(options?.allowPort)).reason;
 }

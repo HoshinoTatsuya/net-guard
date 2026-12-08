@@ -2,6 +2,11 @@ import { createConnectionGuard } from './connection-guard';
 import { createAllowRules } from './create-allow-rules';
 import { createGuardedAgents } from './guarded-agent';
 import { createGuardedLookup } from './guarded-lookup';
+import { isBlockedIp } from './is-blocked-ip';
+import { nonPublicHostReason } from './non-public-host-reason';
+import { nonPublicResolvedReason } from './non-public-resolved-reason';
+import { nonPublicUrlReason } from './non-public-url-reason';
+import { createSafeFetch } from './safe-fetch';
 import type { AllowRule } from './types/allow-rule.type';
 
 /**
@@ -206,7 +211,7 @@ describe('guards refuse rules they cannot honour', () => {
 
   it('allow on a bare lookup: it has no scheme or port', () => {
     expect(() => createGuardedLookup({ allow: rules() } as never)).toThrow(
-      'createGuardedLookup: allow rules need the scheme and port',
+      'createGuardedLookup: allow is not an option here; allow rules need the scheme and port',
     );
   });
 
@@ -226,5 +231,166 @@ describe('guards refuse rules they cannot honour', () => {
     expect(() => createConnectionGuard({ allow: forged as never }, 'agent', 'test')).toThrow(
       'prefix length 0',
     );
+  });
+});
+
+describe('createAllowRules: a rule is exact text that reads as what it admits', () => {
+  it.each([
+    ['0.0.0.0, which the OS connects to loopback', 'http://0.0.0.0:8080', 'contains 0.0.0.0/8'],
+    ['another address of 0.0.0.0/8', 'http://0.0.0.1', 'contains 0.0.0.0/8'],
+    ['[::], which the OS connects to loopback', 'http://[::]:8080', 'contains ::/128'],
+    ['broadcast', 'http://255.255.255.255', 'contains 255.255.255.255/32'],
+    ['IPv4 multicast', 'http://224.0.0.1', 'contains 224.0.0.0/4'],
+    ['IPv6 multicast', 'http://[ff02::1]', 'contains ff00::/8'],
+    ['IPv6 link-local without a zone', 'http://[fe80::1]', 'contains fe80::/10'],
+    ['6to4', 'http://[2002:a00:5::]', 'overlaps 2002::/16 (6to4)'],
+    ['local-use NAT64', 'http://[64:ff9b:1::a00:5]', 'overlaps 64:ff9b:1::/48'],
+    ['IPv4-compatible', 'http://[::a00:5]', 'overlaps ::/96'],
+    ['a trailing space', 'http://a.internal ', 'whitespace and control characters'],
+    ['a trailing newline', 'http://a.internal\n', 'whitespace and control characters'],
+    ['a leading space', ' http://a.internal', 'whitespace and control characters'],
+    ['percent-encoding', 'http://a.internal%2e', 'percent-encoding is not written in a rule'],
+    ['a zero-width character', 'http://a\u200b.internal', 'whitespace and control characters'],
+    ['dots only', 'http://.', 'the host does not parse'],
+    ['two dots only', 'http://..', 'the host does not parse'],
+    ['two trailing dots', 'http://a.internal..', 'write the host as a.internal'],
+    ['a full-width letter', 'http://ｍodels.internal', 'write the host as models.internal'],
+    ['a port with a leading zero', 'http://a.internal:080', 'write the port without leading zeros, as 80'],
+  ])('origin: %s', (_case, origin, message) => {
+    const rule = { origin, label: 'r', ...(origin.includes('.internal') ? { addresses: ['10.0.0.1'] } : {}) };
+    expect(build([rule])).toThrow(`rule #0 ("r"): `);
+    expect(build([rule])).toThrow(message);
+  });
+
+  it('accepted: IPv6 loopback as a literal and as an address, a Unicode name, one trailing dot', () => {
+    const rules = createAllowRules([
+      { origin: 'http://[::1]:8080', label: 'v6-loopback' },
+      { origin: 'http://bücher.internal', addresses: ['::1', '127.0.0.1'], label: 'idn' },
+      { origin: 'http://dot.internal.', addresses: ['10.0.0.1'], label: 'dot' },
+    ]);
+    expect([
+      rules.match('http://[::1]:8080/'),
+      rules.match('http://xn--bcher-kva.internal/'),
+      rules.match('http://dot.internal/'),
+    ]).toEqual(['v6-loopback', 'idn', 'dot']);
+  });
+
+  it.each([
+    ['local-use NAT64', '64:ff9b:1::/48', 'overlaps 64:ff9b:1::/48'],
+    ['metadata inside local-use NAT64', '64:ff9b:1::a9fe:a9fe', 'overlaps 64:ff9b:1::/48'],
+    ['6to4', '2002::/16', 'overlaps 2002::/16 (6to4)'],
+    ['a range containing Teredo', '2001::/16', 'overlaps 2001::/32 (Teredo)'],
+    ['a Teredo address', '2001:0:4136:e378::1', 'overlaps 2001::/32 (Teredo)'],
+    ['IPv4-translated', '::ffff:0:a00:5', 'overlaps ::ffff:0:0:0/96'],
+    ['IPv4-compatible', '::a00:5', 'overlaps ::/96'],
+    ['a range over all of them', '2000::/3', 'IPv6 form of IPv4'],
+    ['loopback spelled as IPv4-compatible', '::0.0.0.1', 'write the address canonically, as ::1'],
+    ['upper-case is fine, zeros are not', 'FD00:0::5', 'write the address canonically, as fd00::5'],
+    ['a prefix with a leading zero', '10.0.0.1/032', 'write the prefix length without leading zeros, as /32'],
+  ])('addresses: %s', (_case, address, message) => {
+    expect(build([{ origin: 'http://a.internal', addresses: [address], label: 'a' }])).toThrow(message);
+  });
+
+  it('labels refuse bidi overrides and zero-width characters, not only control characters', () => {
+    for (const label of ['a‮b', 'a‍b', 'a b']) {
+      expect(build([{ origin: 'http://a.internal', addresses: ['10.0.0.1'], label }])).toThrow(
+        'invisible formatting',
+      );
+    }
+  });
+
+  it('a getter is refused: on a rule field and on an address', () => {
+    const getterOrigin = Object.defineProperty({ addresses: ['10.0.0.1'] }, 'origin', {
+      get: () => 'http://a.internal',
+      enumerable: true,
+    });
+    const addresses = ['10.0.0.1'];
+    Object.defineProperty(addresses, 0, { get: () => '10.0.0.1', enumerable: true });
+    expect(build([getterOrigin])).toThrow('"origin" is a getter or setter; a rule is plain data');
+    expect(build([{ origin: 'http://a.internal', addresses }])).toThrow(
+      'addresses[0] is a getter or setter; a rule is plain data',
+    );
+  });
+
+  it('a proxy that answers differently on each read: the compiled rule and the stored source agree', () => {
+    let reads = 0;
+    const answers = ['http://models.internal:8080', 'http://evil.internal:8080'];
+    const rule = new Proxy(
+      { origin: '', addresses: ['10.0.0.1'] },
+      {
+        getOwnPropertyDescriptor(target, key) {
+          const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+          return key === 'origin' && descriptor !== undefined
+            ? { ...descriptor, value: answers[Math.min(reads++, 1)] }
+            : descriptor;
+        },
+        get(target, key, receiver) {
+          return key === 'origin' ? answers[Math.min(reads++, 1)] : Reflect.get(target, key, receiver);
+        },
+      },
+    );
+    const rules = createAllowRules([rule as AllowRule]);
+    const source = (rules as unknown as Record<symbol, AllowRule[]>)[
+      Symbol.for('@hoshinotatsuya/net-guard/allow-rules')
+    ];
+    // Another copy of the package recompiles the stored source: it must admit the same origins.
+    const recompiled = createAllowRules(source as AllowRule[]);
+    const hosts = ['http://models.internal:8080/', 'http://evil.internal:8080/'];
+    expect({
+      reads,
+      compiled: hosts.map((url) => rules.match(url)),
+      recompiled: hosts.map((url) => recompiled.match(url)),
+    }).toEqual({
+      reads: 1,
+      compiled: ['http://models.internal:8080', null],
+      recompiled: ['http://models.internal:8080', null],
+    });
+  });
+});
+
+describe('guards compare extraBlockedSubnets with a rule as the policy does', () => {
+  const literal = () => createAllowRules([{ origin: 'http://10.0.0.5:8080', label: 'billing' }]);
+
+  it.each([
+    ['an IPv4-mapped subnet', '::ffff:10.0.0.0/120'],
+    ['a NAT64 subnet', '64:ff9b::a00:0/120'],
+    ['a subnet containing every mapped address', '::/64'],
+  ])('%s that holds the rule IPv4 is an exception at creation', (_case, subnet) => {
+    expect(() => createGuardedAgents({ allow: literal(), extraBlockedSubnets: [subnet] })).toThrow(
+      `allow rule #0 ("billing"): 10.0.0.5/32 overlaps`,
+    );
+  });
+
+  it('a mapped subnet of other IPv4 addresses is not a conflict', () => {
+    expect(() =>
+      createGuardedAgents({ allow: literal(), extraBlockedSubnets: ['::ffff:10.1.0.0/120'] }),
+    ).not.toThrow();
+  });
+});
+
+describe('check-only functions refuse allow rules instead of ignoring them', () => {
+  const allow = () => createAllowRules([{ origin: 'http://10.0.0.5:8080', label: 'billing' }]);
+
+  it.each([
+    ['nonPublicUrlReason', () => nonPublicUrlReason('http://10.0.0.5:8080/', { allow: allow() } as never)],
+    ['nonPublicHostReason', () => nonPublicHostReason('10.0.0.5', { allow: allow() } as never)],
+    ['isBlockedIp', () => isBlockedIp('10.0.0.5', { allow: allow() } as never)],
+    [
+      'createSafeFetch',
+      () =>
+        createSafeFetch({
+          dispatcher: {} as never,
+          fetch: (async () => new Response('')) as never,
+          allow: allow(),
+        } as never),
+    ],
+  ])('%s', (where, call) => {
+    expect(call).toThrow(`${where}: allow is not an option here`);
+  });
+
+  it('nonPublicResolvedReason', async () => {
+    await expect(
+      nonPublicResolvedReason('10.0.0.5', undefined, { onAllowedByRule: () => undefined } as never),
+    ).rejects.toThrow('nonPublicResolvedReason: onAllowedByRule is not an option here');
   });
 });

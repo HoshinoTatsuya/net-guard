@@ -6,8 +6,7 @@ import { DEFAULT_PORT } from './constants/default-port.constant';
 import { findAllowRule } from './find-allow-rule';
 import { parseAllowOrigin } from './parse-allow-origin';
 import { parseAllowedRange } from './parse-allowed-range';
-import { parseIpv4 } from './parse-ipv4';
-import { parseIpv6 } from './parse-ipv6';
+import { snapshotAddresses } from './snapshot-addresses';
 import type { AllowRule } from './types/allow-rule.type';
 import type { AllowRules } from './types/allow-rules.type';
 import type { CompiledAllowRule } from './types/compiled-allow-rule.type';
@@ -34,19 +33,36 @@ export function compileAllowRules(input: unknown, where: string): CompiledAllowR
     if (prototype !== Object.prototype && prototype !== null) {
       throw new Error(`${where}: rule #${index} is not a plain object: ${valueText(raw)}`);
     }
-    const rule = raw as Record<string, unknown>;
-    const given = typeof rule.label === 'string' ? `"${rule.label}"` : valueText(rule.origin);
+    // Every field is read exactly once, into plain values: the compiled rule and the stored source
+    // (which another copy of the package recompiles) are built from the same snapshot, so a getter
+    // or a proxy cannot make them differ. Accessor properties are refused outright: a rule is data.
+    const descriptors = Object.getOwnPropertyDescriptors(raw as object);
+    const shownLabel: unknown = descriptors.label?.value;
+    const given = typeof shownLabel === 'string' ? `"${shownLabel}"` : valueText(descriptors.origin?.value);
     const fail = (problem: string): never => {
       throw new Error(`${where}: rule #${index} (${given}): ${problem}`);
     };
-    const unknown = Object.keys(rule).filter(
-      (key) => !(ALLOW_RULE_LIMITS.keys as readonly string[]).includes(key),
+    const unknown = Object.keys(descriptors).filter(
+      (key) =>
+        descriptors[key]?.enumerable === true && !(ALLOW_RULE_LIMITS.keys as readonly string[]).includes(key),
     );
     if (unknown.length > 0) {
       fail(
         `unknown key ${unknown.map((key) => `"${key}"`).join(', ')}; a rule has ${ALLOW_RULE_LIMITS.keys.join(', ')}`,
       );
     }
+    const accessor = ALLOW_RULE_LIMITS.keys.find((key) => {
+      const descriptor = descriptors[key];
+      return descriptor !== undefined && !('value' in descriptor);
+    });
+    if (accessor !== undefined) {
+      fail(`"${accessor}" is a getter or setter; a rule is plain data`);
+    }
+    const rule = {
+      origin: descriptors.origin?.value as unknown,
+      label: shownLabel,
+      addresses: snapshotAddresses(descriptors.addresses?.value, fail),
+    };
     let origin: ReturnType<typeof parseAllowOrigin>;
     try {
       origin = parseAllowOrigin(rule.origin);
@@ -64,7 +80,7 @@ export function compileAllowRules(input: unknown, where: string): CompiledAllowR
         fail(`the label is longer than ${ALLOW_RULE_LIMITS.labelMaxLength} characters`);
       }
       if (ALLOW_RULE_LIMITS.labelControlChars.test(label)) {
-        fail('the label has control characters');
+        fail('the label has control characters or invisible formatting (bidi, zero-width, unassigned)');
       }
     }
     if (labels.has(label)) {
@@ -79,20 +95,11 @@ export function compileAllowRules(input: unknown, where: string): CompiledAllowR
     }
     const addresses = rule.addresses;
     let ranges: CompiledAllowRule['ranges'];
-    if (origin.literal !== null) {
+    if (origin.range !== null) {
       if (addresses !== undefined) {
         fail('a literal origin takes no addresses: the literal is the address');
       }
-      const v4 = parseIpv4(origin.literal);
-      ranges =
-        v4 === null
-          ? [
-              {
-                family: 6,
-                subnet: [parseIpv6(origin.literal) as Uint8Array, 128],
-              },
-            ]
-          : [{ family: 4, subnet: [v4, 32] }];
+      ranges = [origin.range];
     } else {
       if (!Array.isArray(addresses) || addresses.length === 0) {
         fail(
@@ -122,7 +129,7 @@ export function compileAllowRules(input: unknown, where: string): CompiledAllowR
     source.push(
       Object.freeze({
         origin: rule.origin as string,
-        ...(addresses === undefined ? {} : { addresses: Object.freeze([...(addresses as string[])]) }),
+        ...(addresses === undefined ? {} : { addresses: Object.freeze(addresses as string[]) }),
         ...(rule.label === undefined ? {} : { label }),
       }),
     );

@@ -58,9 +58,10 @@ export function canonicalizeHost(host: string, portMode: HostPortMode): Canonica
   if (parseIpv4(hostname)) {
     return { kind: 'literal', hostname, address: hostname };
   }
-  return {
-    kind: 'name',
-    hostname,
-    name: hostname.replace(IP_ADDRESS_SYNTAX.trailingDots, '').toLowerCase(),
-  };
+  const name = hostname.replace(IP_ADDRESS_SYNTAX.trailingDots, '').toLowerCase();
+  // `.` and `..` are dots only: no name is left to resolve or to match.
+  if (name === '') {
+    return { kind: 'invalid', failure: 'parse' };
+  }
+  return { kind: 'name', hostname, name };
 }

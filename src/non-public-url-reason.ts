@@ -1,4 +1,6 @@
 import { compileUrlCheck } from './compile-url-check';
+import { CHECK_ONLY } from './constants/check-only.constant';
+import { refuseAllowOption } from './refuse-allow-option';
 import type { UrlCheckOptions } from './types/url-check-options.type';
 
 /**
@@ -15,5 +17,6 @@ import type { UrlCheckOptions } from './types/url-check-options.type';
  * or the guarded connection.
  */
 export function nonPublicUrlReason(url: string | URL, options?: UrlCheckOptions): string | null {
+  refuseAllowOption(options, 'nonPublicUrlReason', CHECK_ONLY);
   return compileUrlCheck(options)(url)?.reason ?? null;
 }

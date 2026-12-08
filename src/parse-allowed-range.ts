@@ -1,4 +1,5 @@
 import { addressText } from './address-text';
+import { canonicalIpv6 } from './canonical-ipv6';
 import { ALLOW_RULE_LIMITS } from './constants/allow-rule-limits.constant';
 import { CLOUD_METADATA_ENDPOINTS } from './constants/cloud-metadata-endpoints.constant';
 import { IP_ADDRESS } from './constants/ip-address.constant';
@@ -11,10 +12,13 @@ import type { AllowedRange } from './types/allowed-range.type';
 import { valueText } from './value-text';
 
 /**
- * One entry of a rule's `addresses`: a bare IP (`10.20.0.7` = /32, `fd00::7` = /128) or a CIDR with
- * zero host bits. Throws (the caller adds which rule) on: a typo; prefix 0; host bits set; a range
- * that contains an address it cannot mean (unspecified, broadcast, multicast, IPv6 link-local); an
- * IPv4-mapped or NAT64 form; a range that contains a cloud metadata address without being exactly
+ * One entry of a rule's `addresses`, or the address of a literal origin: a bare IP (`10.20.0.7` =
+ * /32, `fd00::7` = /128) or a CIDR with zero host bits, written canonically (`::1`, not
+ * `::0.0.0.1`; `/32`, not `/032`): a rule reads as what it admits. Throws (the caller adds which
+ * rule) on: a typo; prefix 0; host bits set; a range that contains an address it cannot mean
+ * (unspecified, broadcast, multicast, IPv6 link-local); a range overlapping an IPv6 form that
+ * carries an IPv4 (mapped, SIIT, NAT64 well-known and local-use, 6to4, Teredo, IPv4-compatible;
+ * `::1` alone is allowed); a range that contains a cloud metadata address without being exactly
  * that address. Metadata can be allowed, but never by accident.
  */
 export function parseAllowedRange(entry: unknown): AllowedRange {
@@ -27,12 +31,18 @@ export function parseAllowedRange(entry: unknown): AllowedRange {
   const family: 4 | 6 = entry.includes(':') ? 6 : 4;
   const parse = family === 4 ? parseIpv4 : parseIpv6;
   const full = (family === 4 ? IP_ADDRESS.ipv4Bytes : IP_ADDRESS.ipv6Bytes) * IP_ADDRESS.bitsPerByte;
+  const slash = entry.indexOf('/');
+  const addressPart = slash < 0 ? entry : entry.slice(0, slash);
+  const prefixPart = slash < 0 ? null : entry.slice(slash + 1);
   let subnet: [Uint8Array, number];
-  if (entry.includes('/')) {
+  if (prefixPart !== null) {
     try {
       subnet = parseSubnet(entry, parse);
     } catch {
       throw new Error(`address "${entry}" is not an IP or a CIDR`);
+    }
+    if (!ALLOW_RULE_LIMITS.prefixText.test(prefixPart)) {
+      throw new Error(`address "${entry}": write the prefix length without leading zeros, as /${subnet[1]}`);
     }
   } else {
     const bytes = parse(entry);
@@ -55,21 +65,24 @@ export function parseAllowedRange(entry: unknown): AllowedRange {
     );
   }
   const range: readonly [Uint8Array, number] = [network, prefix];
-  if (family === 6) {
-    for (const embedding of ALLOW_RULE_LIMITS.ipv6EmbeddingIpv4) {
-      if (subnetsOverlap(range, parseSubnet(embedding, parseIpv6))) {
-        throw new Error(
-          `address "${entry}" is an IPv6 form of IPv4 (${embedding}): write the IPv4; answers in this form are matched by their IPv4`,
-        );
-      }
-    }
-  }
   const meaningless = family === 4 ? ALLOW_RULE_LIMITS.ipv4Meaningless : ALLOW_RULE_LIMITS.ipv6Meaningless;
   for (const forbidden of meaningless) {
     if (subnetsOverlap(range, parseSubnet(forbidden, parse))) {
       throw new Error(
         `address "${entry}" contains ${forbidden}, which is not a destination (unspecified, broadcast, multicast or link-local)`,
       );
+    }
+  }
+  if (family === 6) {
+    const exception = parseSubnet(ALLOW_RULE_LIMITS.ipv6EmbeddingException, parseIpv6);
+    const isException = prefix === exception[1] && inSubnet(network, exception);
+    for (const embedding of ALLOW_RULE_LIMITS.ipv6EmbeddingIpv4) {
+      if (!isException && subnetsOverlap(range, parseSubnet(embedding.range, parseIpv6))) {
+        throw new Error(
+          `address "${entry}" overlaps ${embedding.range} (${embedding.name}), an IPv6 form of IPv4: ` +
+            'write the IPv4; IPv4-mapped and NAT64 answers are matched by their IPv4',
+        );
+      }
     }
   }
   for (const endpoint of CLOUD_METADATA_ENDPOINTS) {
@@ -82,6 +95,12 @@ export function parseAllowedRange(entry: unknown): AllowedRange {
         );
       }
     }
+  }
+  const canonical = family === 4 ? addressPart : canonicalIpv6(addressPart).slice(1, -1);
+  if (addressPart.toLowerCase() !== canonical) {
+    throw new Error(
+      `address "${entry}": write the address canonically, as ${canonical}${prefixPart === null ? '' : `/${prefix}`}`,
+    );
   }
   return { family, subnet: range };
 }
