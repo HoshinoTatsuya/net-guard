@@ -4,8 +4,8 @@ import { compileAllowedPorts } from './compile-allowed-ports';
 import { compileAllowedSchemes } from './compile-allowed-schemes';
 import { compilePolicy } from './compile-policy';
 import { BLOCK_STAGE } from './constants/block-stage.constant';
-import { DEFAULT_PORT } from './constants/default-port.constant';
 import { HOST_PORT_MODE } from './constants/host-port-mode.constant';
+import { SCHEME_TRANSPORT } from './constants/scheme-transport.constant';
 import { findAllowRule } from './find-allow-rule';
 import { nearMissRule } from './near-miss-rule';
 import type { CompiledAllowRules } from './types/compiled-allow-rules.type';
@@ -59,7 +59,22 @@ export function compileUrlCheck(
         target: url.hostname,
       };
     }
-    const defaultPort = url.protocol === 'https:' ? DEFAULT_PORT.https : DEFAULT_PORT.http;
+    // Credentials in the URL are refused before anything else is looked at: fetch refuses them
+    // anyway, a client that sends them would send a secret the URL carried in plain text, and
+    // `https://trusted.example@10.0.0.1/` reads to a person (and to a parser that splits at the
+    // last `@` differently) as another host. Allow rule origins refuse userinfo too.
+    if (url.username !== '' || url.password !== '') {
+      return {
+        stage: BLOCK_STAGE.userinfo,
+        reason: `URL with credentials (user:password@ before the host ${url.hostname}): send them in a header, not in the URL`,
+        target: url.hostname,
+      };
+    }
+    // The default port of the scheme from the one shared table (ws: 80, wss: 443), NaN for a scheme
+    // without one: such a URL needs an explicit port in allowedPorts.
+    const defaultPort = Object.hasOwn(SCHEME_TRANSPORT, url.protocol)
+      ? (SCHEME_TRANSPORT[url.protocol]?.port ?? Number.NaN)
+      : Number.NaN;
     if (findAllowRule(rules?.byKey, url.protocol, url.hostname, url.port, defaultPort) !== undefined) {
       return null;
     }
@@ -82,14 +97,7 @@ export function compileUrlCheck(
     }
     if (ports !== null) {
       // WHATWG URL does not put the default scheme port into `port`: `https://h/` gives ''.
-      const port =
-        url.port === ''
-          ? url.protocol === 'https:'
-            ? 443
-            : url.protocol === 'http:'
-              ? 80
-              : NaN
-          : Number(url.port);
+      const port = url.port === '' ? defaultPort : Number(url.port);
       if (!ports.has(port)) {
         return nearMiss({
           stage: BLOCK_STAGE.port,

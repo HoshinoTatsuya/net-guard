@@ -28,34 +28,43 @@ export const caresResolve: ResolveAllAddresses = (hostname, options, callback) =
   let pending = families.length;
   let finished = false;
 
-  for (const family of families) {
-    const onAnswer = (error: NodeJS.ErrnoException | null, list: string[]): void => {
-      if (finished) {
-        return;
-      }
-      if (error) {
-        errors.push(error);
+  // A synchronous throw from the second query must not leave the first one running for nobody:
+  // the resolver is cancelled (its late answer is dropped by `finished`), then the throw goes on to
+  // the caller, which turns it into the lookup error.
+  try {
+    for (const family of families) {
+      const onAnswer = (error: NodeJS.ErrnoException | null, list: string[]): void => {
+        if (finished) {
+          return;
+        }
+        if (error) {
+          errors.push(error);
+        } else {
+          found.set(
+            family,
+            list.map((address) => ({ address, family })),
+          );
+        }
+        pending--;
+        if (pending > 0) {
+          return;
+        }
+        finished = true;
+        CaresResolverPool.release(resolver);
+        const order = options.order ?? getDefaultResultOrder();
+        const merged = mergeDnsAnswers(hostname, order === 'ipv6first', found, errors);
+        callback(merged.error, merged.addresses);
+      };
+      if (family === 4) {
+        resolver.resolve4(hostname, onAnswer);
       } else {
-        found.set(
-          family,
-          list.map((address) => ({ address, family })),
-        );
+        resolver.resolve6(hostname, onAnswer);
       }
-      pending--;
-      if (pending > 0) {
-        return;
-      }
-      finished = true;
-      CaresResolverPool.release(resolver);
-      const order = options.order ?? getDefaultResultOrder();
-      const merged = mergeDnsAnswers(hostname, order === 'ipv6first', found, errors);
-      callback(merged.error, merged.addresses);
-    };
-    if (family === 4) {
-      resolver.resolve4(hostname, onAnswer);
-    } else {
-      resolver.resolve6(hostname, onAnswer);
     }
+  } catch (error) {
+    finished = true;
+    resolver.cancel();
+    throw error;
   }
 
   return () => {

@@ -19,9 +19,9 @@ export function assertRulesFitPolicy(rules: CompiledAllowRules, policy: Compiled
   // Each extra subnet with the form it is compared in: itself, plus its IPv4 when it lies in an
   // IPv4-carrying prefix the policy unmaps (mapped, NAT64 well-known and from the settings).
   const carriers = [IPV6_EMBEDDED_IPV4.mapped, ...policy.nat64];
-  const extraSubnets: Array<readonly [readonly [Uint8Array, number], readonly [Uint8Array, number]]> = [];
-  for (const subnet of policy.extraSubnets) {
-    extraSubnets.push([subnet, subnet]);
+  const extraSubnets: Array<readonly [readonly [Uint8Array, number], number]> = [];
+  for (const [entry, subnet] of policy.extraSubnets.entries()) {
+    extraSubnets.push([subnet, entry]);
     for (const carrier of carriers) {
       if (!subnetsOverlap(subnet, carrier)) {
         continue;
@@ -31,24 +31,32 @@ export function assertRulesFitPolicy(rules: CompiledAllowRules, policy: Compiled
       const ipv4 = inner
         ? subnet[0].slice(IP_ADDRESS.ipv6Bytes - IP_ADDRESS.ipv4Bytes)
         : new Uint8Array(IP_ADDRESS.ipv4Bytes);
-      extraSubnets.push([[ipv4, inner ? subnet[1] - carrier[1] : 0], subnet]);
+      extraSubnets.push([[ipv4, inner ? subnet[1] - carrier[1] : 0], entry]);
     }
   }
+  // The precedence, said in every message: a rule overrides the built-in lists (that is what it is
+  // for), never the same client's own extraBlocked* settings, which are the operator's explicit "never".
+  const precedence =
+    "an allow rule overrides the built-in lists, never the same client's extraBlocked* settings: " +
+    'remove the rule, or narrow the entry so that it does not cover the rule';
   for (const rule of rules.rules) {
     const named = `${where}: allow rule #${rule.index} ("${rule.label}")`;
-    const zone = policy.extraNameSuffixes.find(
+    const zone = policy.extraNameSuffixes.findIndex(
       (suffix) => rule.host === suffix || rule.host.endsWith(`.${suffix}`),
     );
-    if (zone !== undefined) {
+    if (zone >= 0) {
       throw new Error(
-        `${named} names ${rule.host}, which extraBlockedNameSuffixes forbids (.${zone}): remove one of the two`,
+        `${named} names ${rule.host}, which the extraBlockedNameSuffixes entry ${JSON.stringify(policy.written.nameSuffixes[zone])} ` +
+          `forbids (.${policy.extraNameSuffixes[zone]}); ${precedence}`,
       );
     }
     for (const range of rule.ranges) {
-      const blocked = extraSubnets.find(([subnet]) => subnetsOverlap(range.subnet, subnet))?.[1];
-      if (blocked !== undefined) {
+      const entry = extraSubnets.find(([subnet]) => subnetsOverlap(range.subnet, subnet))?.[1];
+      if (entry !== undefined) {
+        const blocked = policy.extraSubnets[entry] as readonly [Uint8Array, number];
         throw new Error(
-          `${named}: ${addressText(range.subnet[0])}/${range.subnet[1]} overlaps ${addressText(blocked[0])}/${blocked[1]} of extraBlockedSubnets: remove one of the two`,
+          `${named}: ${addressText(range.subnet[0])}/${range.subnet[1]} overlaps the extraBlockedSubnets entry ` +
+            `${JSON.stringify(policy.written.subnets[entry])} (${addressText(blocked[0])}/${blocked[1]}); ${precedence}`,
         );
       }
       const nat64 = policy.nat64.find((prefix) => subnetsOverlap(range.subnet, prefix));

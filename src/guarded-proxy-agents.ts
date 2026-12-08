@@ -79,7 +79,8 @@ export function createGuardedProxyAgents(options: GuardedProxyAgentOptions): {
       process.nextTick(deliver, refused, null);
       return undefined as unknown as Duplex;
     }
-    const port = Number(options.port) || defaultPort;
+    // The decided port: an invalid one was refused above, it never becomes the default one.
+    const { port } = admission;
     // The tunnel callback is asynchronous anyway (the proxy response). The socket is handed over IMMEDIATELY, without
     // nextTick: between the handover and the caller subscribing to 'error' there must be no
     // turn in which an already read connection reset fires into nowhere.

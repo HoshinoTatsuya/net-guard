@@ -57,16 +57,18 @@ export function createGuardedHttp2Connect(options: ConnectionGuardOptions = {}):
     const url = authority instanceof URL ? authority : new URL(authority);
     const https = url.protocol === 'https:';
     const defaultPort = https ? DEFAULT_PORT.https : DEFAULT_PORT.http;
-    // Host form, literal and port are known before the session: the rejection is an exception here.
+    // Scheme, host form, literal and port are known before the session: the rejection is an exception
+    // here. Only http: and https: are admitted (Node's http2.connect with createConnection takes any
+    // scheme, and `wss://` used to become plain TCP on port 80).
     // A stub socket with an error does not work: the http2 session manages to emit 'connect'.
     const admission = guard.admit(url.protocol, url.hostname, url.port, defaultPort);
     if (admission.error !== null) {
       throw admission.error;
     }
     // The policy lookup, or the one bound to the allow rule that named the origin.
-    const { lookup } = admission;
+    // The decided port: `:0` was refused above instead of becoming 443.
+    const { lookup, port } = admission;
     const host = url.hostname.replace(IP_ADDRESS_SYNTAX.brackets, '$1');
-    const port = Number(url.port) || defaultPort;
     return http2Connect(
       url,
       {

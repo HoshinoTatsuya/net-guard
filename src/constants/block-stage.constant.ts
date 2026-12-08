@@ -12,6 +12,8 @@ export const BLOCK_STAGE = {
   port: 'port',
   /** The URL scheme is outside the allowed ones (`allowedSchemes`). */
   scheme: 'scheme',
+  /** The URL carries credentials (`user:password@`): the URL checks refuse them. */
+  userinfo: 'userinfo',
   /** A connection through a unix socket (`socketPath`). */
   socketPath: 'socket-path',
   /** An allow rule named the origin, and the DNS answer has an address outside the rule's addresses. */

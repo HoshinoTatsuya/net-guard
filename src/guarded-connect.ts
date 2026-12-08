@@ -96,12 +96,11 @@ export function createGuardedConnect<C extends (options: never, callback: never)
     if (proxyUrl === null) {
       return base(connectOptions, callback);
     }
-    const port = Number(connectOptions.port) || defaultPort;
     connectViaProxy(
       admission.lookup,
       proxyUrl,
       connectOptions.hostname,
-      port,
+      admission.port,
       tunnelTimeoutMs,
       (tunnelError, socket) => {
         if (tunnelError !== null || socket === null) {

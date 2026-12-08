@@ -1,4 +1,5 @@
 import { ALLOW_RULES_BRAND } from './constants/allow-rules-brand.constant';
+import { GUARDED_DISPATCHER_BRAND } from './constants/guarded-dispatcher-brand.constant';
 import { createGuardedConnect } from './guarded-connect';
 import type { GuardedDispatcherOptions } from './types/guarded-dispatcher-options.type';
 import type { UndiciModule } from './types/undici-module.type';
@@ -16,7 +17,8 @@ import type { UndiciModule } from './types/undici-module.type';
  * ```
  *
  * The caller passes `undici`: the package has no dependency on it, the version is the
- * consumer's.
+ * consumer's. The dispatcher carries a mark (`Symbol.for`) that `createSafeFetch` requires;
+ * `compose()` keeps it.
  */
 export function createGuardedDispatcher<D>(
   undici: UndiciModule<D>,
@@ -32,12 +34,16 @@ export function createGuardedDispatcher<D>(
     ...agent,
     connect: createGuardedConnect(undici.buildConnector, guard),
   });
-  if (guard.allow !== undefined && typeof dispatcher === 'object' && dispatcher !== null) {
-    // For createSafeFetch: its URL check must admit exactly what this connector admits.
-    Object.defineProperty(dispatcher, ALLOW_RULES_BRAND, {
-      value: guard.allow,
-      enumerable: false,
-    });
+  if (typeof dispatcher === 'object' && dispatcher !== null) {
+    // For createSafeFetch: it refuses a dispatcher without the mark (its connector is not known to be the guard).
+    Object.defineProperty(dispatcher, GUARDED_DISPATCHER_BRAND, { value: true, enumerable: false });
+    if (guard.allow !== undefined) {
+      // For createSafeFetch: its URL check must admit exactly what this connector admits.
+      Object.defineProperty(dispatcher, ALLOW_RULES_BRAND, {
+        value: guard.allow,
+        enumerable: false,
+      });
+    }
   }
   return dispatcher;
 }

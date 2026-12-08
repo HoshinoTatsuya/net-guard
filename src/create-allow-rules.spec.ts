@@ -191,13 +191,13 @@ describe('guards refuse rules they cannot honour', () => {
 
   it('a rule overlapping extraBlockedSubnets', () => {
     expect(() => createGuardedAgents({ allow: rules(), extraBlockedSubnets: ['10.20.0.0/16'] })).toThrow(
-      'allow rule #0 ("a"): 10.20.0.7/32 overlaps 10.20.0.0/16 of extraBlockedSubnets',
+      'allow rule #0 ("a"): 10.20.0.7/32 overlaps the extraBlockedSubnets entry "10.20.0.0/16" (10.20.0.0/16)',
     );
   });
 
   it('a rule name inside extraBlockedNameSuffixes', () => {
     expect(() => createGuardedAgents({ allow: rules(), extraBlockedNameSuffixes: ['internal'] })).toThrow(
-      'allow rule #0 ("a") names a.internal, which extraBlockedNameSuffixes forbids',
+      'allow rule #0 ("a") names a.internal, which the extraBlockedNameSuffixes entry "internal" forbids (.internal)',
     );
   });
 

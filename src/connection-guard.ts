@@ -9,6 +9,7 @@ import { compilePolicy } from './compile-policy';
 import type { ConnectionGuardOptions } from './connection-guard-options';
 import { BLOCK_STAGE } from './constants/block-stage.constant';
 import { HOST_PORT_MODE } from './constants/host-port-mode.constant';
+import { IP_ADDRESS } from './constants/ip-address.constant';
 import { IP_ADDRESS_SYNTAX } from './constants/ip-address-syntax.constant';
 import { findAllowRule } from './find-allow-rule';
 import { lookupTimeoutMs } from './lookup-timeout-ms';
@@ -79,8 +80,30 @@ export function createConnectionGuard(
       rules: Object.freeze([...ruleLookups.values()]),
     }),
     admit(scheme, host, port, defaultPort) {
+      // Only plain TCP and TLS: http2 takes any URL (`ftp://`, `ws://`), and a scheme the guard was not
+      // asked about must not become "http" by default.
+      if (scheme !== 'http:' && scheme !== 'https:') {
+        return reported(
+          new BlockedDestinationError(
+            host,
+            `scheme ${valueText(scheme)} is not a connection the guard checks (http: or https:)`,
+            undefined,
+            BLOCK_STAGE.scheme,
+          ),
+        );
+      }
       const number = port === undefined || port === null || port === '' ? defaultPort : Number(port);
-      const rule = findAllowRule(rules?.byKey, scheme, host, port, defaultPort);
+      // A port outside 1-65535 is refused also with allowedPorts 'any': the connectors turn 0 (and the
+      // proxy and http2 paths turned NaN) into the default port, so the decision would not be the connection.
+      if (!Number.isInteger(number) || number < IP_ADDRESS.portMin || number > IP_ADDRESS.portMax) {
+        return refusal(
+          host,
+          `port ${valueText(port)} is not a TCP port (an integer from ${IP_ADDRESS.portMin} to ${IP_ADDRESS.portMax})`,
+          undefined,
+          BLOCK_STAGE.port,
+        );
+      }
+      const rule = findAllowRule(rules?.byKey, scheme, host, number, defaultPort);
       const ruleLookup = rule === undefined ? undefined : ruleLookups.get(rule);
       if (rule !== undefined && ruleLookup !== undefined) {
         if (rule.literal !== null) {
@@ -97,7 +120,7 @@ export function createConnectionGuard(
             onAllowedByRule,
           );
         }
-        return { error: null, lookup: ruleLookup, rule: rule.label };
+        return { error: null, lookup: ruleLookup, rule: rule.label, port: number };
       }
       const reason = classifyHost(host, policy, HOST_PORT_MODE.forbid).reason;
       if (reason !== null) {
@@ -113,7 +136,7 @@ export function createConnectionGuard(
           BLOCK_STAGE.port,
         );
       }
-      return { error: null, lookup: guarded, rule: null };
+      return { error: null, lookup: guarded, rule: null, port: number };
     },
     refuseSocketPath(path) {
       return reported(

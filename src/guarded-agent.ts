@@ -155,8 +155,12 @@ export function createGuardedAgents(options: GuardedAgentOptions<HttpsAgentOptio
   readonly http: HttpAgent;
   readonly https: HttpsAgent;
 } {
+  // One guard for both agents: the policy and the allow rules are compiled once, and both agents
+  // resolve through the same guarded lookup (the scheme of each connection is passed to admit()).
+  const factory = 'createGuardedAgents';
+  const { guard, agent } = splitOptions(factory, options);
   return {
-    http: createGuardedHttpAgent(options),
-    https: createGuardedHttpsAgent(options),
+    http: new GuardedHttpAgent(agent, guard, factory),
+    https: new GuardedHttpsAgent(agent, guard, factory),
   };
 }

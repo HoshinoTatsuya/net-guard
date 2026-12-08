@@ -3,6 +3,7 @@
 # ESM projects with different undici majors. In each:
 #   - tsc: the consumer's undici module is accepted by `createGuardedDispatcher`,
 #     its `buildConnector` by `createGuardedConnect`, its `fetch` by `createSafeFetch`
+#     (a plain Agent is refused by `createSafeFetch`, compose() of the guarded one is accepted and still guarded)
 #     (real undici types, no casts);
 #   - runtime against a loopback server: the unguarded control gets 200;
 #     the guarded dispatcher, connector and safe fetch (with undici's fetch, and with Node's
@@ -125,6 +126,20 @@ const safeFetch = createSafeFetch({ dispatcher: routed, fetch: undici.fetch, all
 await expectStatus('safeFetch: allowed name', () => safeFetch(url('public.example')));
 await expectBlocked('safeFetch: literal 127.0.0.1', () => safeFetch(url('127.0.0.1')));
 await expectBlocked('safeFetch: name resolving to an internal address', () => safeFetch(url('evil.example')));
+// Only a dispatcher createGuardedDispatcher marked: a plain Agent is refused at creation, and compose()
+// of the guarded one keeps the mark (undici returns a Proxy over the same Agent) and the guard.
+try {
+  createSafeFetch({ dispatcher: control, fetch: undici.fetch });
+  results['safeFetch: a plain Agent refused'] = 'ACCEPTED';
+  failures.push('safeFetch: a plain Agent refused');
+} catch (error) {
+  const refused = String(error.message).includes('createGuardedDispatcher');
+  results['safeFetch: a plain Agent refused'] = refused ? 'refused' : String(error);
+  if (!refused) failures.push('safeFetch: a plain Agent refused');
+}
+const composedFetch = createSafeFetch({ dispatcher: routed.compose(undici.interceptors.retry({ maxRetries: 0 })), fetch: undici.fetch, allowedPorts: 'any' });
+await expectStatus('safeFetch over compose(): allowed name', () => composedFetch(url('public.example')));
+await expectBlocked('safeFetch over compose(): name resolving to an internal address', () => composedFetch(url('evil.example')));
 
 // Allow rules with the consumer's own buildConnector (no loopback wrapper): undici reads lookup only from
 // the options a connector was built with, so the rule origin reaching the server proves the per-rule
@@ -156,7 +171,7 @@ const expectCode = async (name, code, run) => {
   catch (error) { results[name] = codeInChain(error); }
   if (results[name] !== code) failures.push(name);
 };
-let expectedRequests = 6;
+let expectedRequests = 7;
 if (Number(process.versions.undici.split('.')[0]) >= Number(undiciVersion.split('.')[0])) {
   await expectBlocked('global fetch: literal 127.0.0.1', () => fetch(url('127.0.0.1'), { dispatcher }));
   await expectStatus('global fetch: allowed name', () => fetch(url('public.example'), { dispatcher: routed }));
@@ -164,7 +179,7 @@ if (Number(process.versions.undici.split('.')[0]) >= Number(undiciVersion.split(
   const globalSafeFetch = createSafeFetch({ dispatcher: routed, allowedPorts: 'any' });
   await expectStatus('safeFetch on the global fetch: allowed name', () => globalSafeFetch(url('public.example')));
   await expectBlocked('safeFetch on the global fetch: literal 127.0.0.1', () => globalSafeFetch(url('127.0.0.1')));
-  expectedRequests = 8;
+  expectedRequests = 9;
 } else {
   await expectCode('global fetch of Node (undici ' + process.versions.undici + '): a plain Agent is refused', 'UND_ERR_INVALID_ARG', () => fetch(url('127.0.0.1'), { dispatcher: control }));
   await expectCode('global fetch of Node (undici ' + process.versions.undici + '): the guarded dispatcher is refused', 'UND_ERR_INVALID_ARG', () => fetch(url('public.example'), { dispatcher: routed }));

@@ -15,7 +15,8 @@ export interface ConnectionGuard {
   };
   /**
    * The decision for one connection, before the socket: `scheme` is `http:` (plain TCP) or `https:`
-   * (TLS), an empty port means `defaultPort`. An allow rule naming exactly this origin admits it with
+   * (TLS); any other scheme is refused (stage `scheme`). An empty port means `defaultPort`; a port
+   * that is not an integer from 1 to 65535 is refused (stage `port`) even with `allowedPorts: 'any'`. An allow rule naming exactly this origin admits it with
    * its own lookup; otherwise the host form, the literal and the port are checked by the policy.
    * A refusal is already recorded: the counter and the `onBlocked` hook.
    */

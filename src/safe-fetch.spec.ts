@@ -8,6 +8,7 @@ import { NET_GUARD_ERROR_CODE } from './constants/net-guard-error-code.constant'
 import { createGuardedDispatcher } from './guarded-dispatcher';
 import { nonPublicUrlReason } from './non-public-url-reason';
 import { createSafeFetch } from './safe-fetch';
+import { markedAsGuarded } from './testing/marked-as-guarded';
 import type { BlockedEvent } from './types/blocked-event.type';
 import type { FetchLike } from './types/fetch-like.type';
 
@@ -84,18 +85,20 @@ describe('createSafeFetch', () => {
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     port = (server.address() as AddressInfo).port;
     // Any name → the server on loopback: this is how "public" names reach the fixture.
-    dispatcher = new UndiciAgent({
-      connect: {
-        lookup: (
-          _host: string,
-          options: { all?: boolean | undefined },
-          callback: (...args: unknown[]) => void,
-        ) =>
-          options.all
-            ? callback(null, [{ address: '127.0.0.1', family: 4 }])
-            : callback(null, '127.0.0.1', 4),
-      } as never,
-    });
+    dispatcher = markedAsGuarded(
+      new UndiciAgent({
+        connect: {
+          lookup: (
+            _host: string,
+            options: { all?: boolean | undefined },
+            callback: (...args: unknown[]) => void,
+          ) =>
+            options.all
+              ? callback(null, [{ address: '127.0.0.1', family: 4 }])
+              : callback(null, '127.0.0.1', 4),
+        } as never,
+      }),
+    );
   });
 
   afterAll(async () => {

@@ -72,7 +72,7 @@ describe('allow rules in the safe fetch', () => {
     expect(lab.counts.s4).toBe(1);
   });
 
-  it('#28 a dispatcher without rules: the allowed origin is refused by form (fails closed)', async () => {
+  it('#28 a dispatcher without rules: the allowed origin is refused by form; one built by hand is refused at creation', async () => {
     await expect(fetchWith(undefined)(`http://models.internal:${lab.port}/`)).resolves.toBe('blocked host -');
     const foreign = new undici.Agent({
       connect: createGuardedConnect(undici.buildConnector, {
@@ -81,9 +81,10 @@ describe('allow rules in the safe fetch', () => {
       }),
     });
     dispatchers.push(foreign);
-    const safeFetch = createSafeFetch({ dispatcher: foreign, fetch: undici.fetch });
-    await expect(safeFetch(`http://models.internal:${lab.port}/`).catch(outcome)).resolves.toBe(
-      'blocked host -',
+    // An Agent around the guarded connector built by hand carries no mark: refused at creation
+    // (before 0.11.0 it was accepted, and its rules were invisible to the URL check).
+    expect(() => createSafeFetch({ dispatcher: foreign, fetch: undici.fetch })).toThrow(
+      'the dispatcher is not one createGuardedDispatcher returned',
     );
     expect(lab.counts.s4).toBe(0);
   });
@@ -181,7 +182,7 @@ describe('allow rules in the safe fetch', () => {
     const dispatcher = createGuardedDispatcher(undici, { allow: createAllowRules([models()]) });
     dispatchers.push(dispatcher);
     expect(() => createSafeFetch({ dispatcher, extraBlockedSubnets: ['127.0.0.0/8'] })).toThrow(
-      'allow rule #0 ("models"): 127.0.0.1/32 overlaps 127.0.0.0/8 of extraBlockedSubnets',
+      'allow rule #0 ("models"): 127.0.0.1/32 overlaps the extraBlockedSubnets entry "127.0.0.0/8" (127.0.0.0/8)',
     );
   });
 });

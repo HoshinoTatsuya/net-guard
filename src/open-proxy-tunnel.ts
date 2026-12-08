@@ -8,7 +8,8 @@ import { netGuardError } from './net-guard-error';
  * A `CONNECT address:port` tunnel through an HTTP proxy. The target is an address LITERAL already
  * checked by the guard: the proxy does not resolve the name itself, and DNS rebinding between
  * the check and the connection is closed for the proxy. Credentials come from `user:pass@` in
- * the proxy address (`Proxy-Authorization: Basic`). A non-2xx answer, garbage instead of
+ * the proxy address (`Proxy-Authorization: Basic`; a user or a password alone is enough). The
+ * answer head is at most `PROXY_TUNNEL.maxResponseHeadBytes`, however it is split into chunks. A non-2xx answer, garbage instead of
  * HTTP, a reset or a timeout give `ERR_NET_GUARD_PROXY_TUNNEL_FAILED`. The callback fires once;
  * the third callback argument is `true` if the proxy ANSWERED with a refusal (non-2xx): the
  * proxy was reached, it did not work out with this target, so another address of the same target
@@ -76,6 +77,17 @@ export function openProxyTunnel(
         }
         continue;
       }
+      // The ceiling holds for the head itself, also when it arrives in one chunk together with its
+      // end (the check above sees only a head that has not ended yet). Bytes after the end are the
+      // target's and do not count.
+      if (end + 4 > PROXY_TUNNEL.maxResponseHeadBytes) {
+        finish(
+          failed(
+            `response header longer than ${PROXY_TUNNEL.maxResponseHeadBytes} bytes: not an HTTP proxy answer`,
+          ),
+        );
+        return;
+      }
       const status = /^HTTP\/1\.[01] (\d{3})/.exec(head.subarray(0, end).toString('latin1'))?.[1];
       if (status === undefined || !status.startsWith('2')) {
         finish(
@@ -95,8 +107,11 @@ export function openProxyTunnel(
   socket.on('error', onError);
   socket.on('close', onClose);
   socket.once('connect', () => {
+    // Either part is enough, as in curl and Node's own proxy support: `http://:token@proxy` (the
+    // token in the password) used to send no Proxy-Authorization at all. undici's ProxyAgent sends
+    // it only when both parts are set.
     const credentials =
-      proxy.username === ''
+      proxy.username === '' && proxy.password === ''
         ? ''
         : `Proxy-Authorization: Basic ${Buffer.from(
             `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`,

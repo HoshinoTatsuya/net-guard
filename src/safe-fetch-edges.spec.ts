@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { Agent as UndiciAgent, fetch as undiciFetch } from 'undici';
 
 import { createSafeFetch } from './safe-fetch';
+import { markedAsGuarded } from './testing/marked-as-guarded';
 import type { FetchLike } from './types/fetch-like.type';
 import type { FetchResponseLike } from './types/fetch-response-like.type';
 
@@ -43,14 +44,16 @@ describe('createSafeFetch: edges', () => {
     });
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     port = (server.address() as AddressInfo).port;
-    dispatcher = new UndiciAgent({
-      connect: {
-        lookup: (_h: string, options: { all?: boolean }, callback: (...args: unknown[]) => void) =>
-          options.all
-            ? callback(null, [{ address: '127.0.0.1', family: 4 }])
-            : callback(null, '127.0.0.1', 4),
-      } as never,
-    });
+    dispatcher = markedAsGuarded(
+      new UndiciAgent({
+        connect: {
+          lookup: (_h: string, options: { all?: boolean }, callback: (...args: unknown[]) => void) =>
+            options.all
+              ? callback(null, [{ address: '127.0.0.1', family: 4 }])
+              : callback(null, '127.0.0.1', 4),
+        } as never,
+      }),
+    );
   });
 
   afterAll(async () => {
@@ -83,7 +86,7 @@ describe('createSafeFetch: edges', () => {
     'status %p, and the implementation returned an empty STREAM instead of null: a bodyless response, not a constructor TypeError',
     async (status) => {
       const response = await createSafeFetch({
-        dispatcher: {},
+        dispatcher: markedAsGuarded({}),
         allowedPorts: 'any',
         fetch: fakeFetch({ status, statusText: 'x', headers: new Headers(), body: emptyStream() }),
       })('http://public.example/');
@@ -118,7 +121,7 @@ describe('createSafeFetch: edges', () => {
 
   it('HEAD, and the implementation returned an empty stream and content-length above the ceiling: a bodyless response', async () => {
     const response = await createSafeFetch({
-      dispatcher: {},
+      dispatcher: markedAsGuarded({}),
       allowedPorts: 'any',
       maxResponseBytes: 1024,
       fetch: fakeFetch({
@@ -159,13 +162,16 @@ describe('createSafeFetch: edges', () => {
       headers: new Headers(),
       body: null,
     });
-    const failure = await createSafeFetch({ dispatcher: {}, allowedPorts: 'any', fetch: opaque })(
-      'http://public.example/',
-    ).catch((e: unknown) => e);
-    const manual = await createSafeFetch({ dispatcher: {}, allowedPorts: 'any', fetch: opaque })(
-      'http://public.example/',
-      { redirect: 'manual' },
-    );
+    const failure = await createSafeFetch({
+      dispatcher: markedAsGuarded({}),
+      allowedPorts: 'any',
+      fetch: opaque,
+    })('http://public.example/').catch((e: unknown) => e);
+    const manual = await createSafeFetch({
+      dispatcher: markedAsGuarded({}),
+      allowedPorts: 'any',
+      fetch: opaque,
+    })('http://public.example/', { redirect: 'manual' });
     expect({
       failure: failure instanceof TypeError && /opaqueredirect/.test(failure.message),
       manual: manual.status,
@@ -230,7 +236,7 @@ describe('createSafeFetch: edges', () => {
           }
         : { status: 200, statusText: '', headers: new Headers(), body: null };
     };
-    await createSafeFetch({ dispatcher: {}, allowedPorts: 'any', fetch: recording })(
+    await createSafeFetch({ dispatcher: markedAsGuarded({}), allowedPorts: 'any', fetch: recording })(
       'http://public.example/',
       {
         headers: { host: 'internal.corp' },

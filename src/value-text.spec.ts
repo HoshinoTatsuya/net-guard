@@ -3,6 +3,7 @@ import { createGuardedLookup } from './guarded-lookup';
 import { nonPublicResolvedReason } from './non-public-resolved-reason';
 import { nonPublicUrlReason } from './non-public-url-reason';
 import { createSafeFetch } from './safe-fetch';
+import { markedAsGuarded } from './testing/marked-as-guarded';
 import type { FetchLike } from './types/fetch-like.type';
 import { valueText } from './value-text';
 
@@ -140,7 +141,7 @@ describe('a "strange" value in the rejection branch gives a clear rejection, not
 
   describe('settings', () => {
     const fetchImpl: FetchLike = () => Promise.reject(new Error('must not be called'));
-    const dispatcher = {};
+    const dispatcher = markedAsGuarded({});
 
     it.each(STRANGE)('allowedSchemes: value %s', (_label, make) => {
       expect(() => nonPublicUrlReason('https://a.example/', { allowedSchemes: [make() as string] })).toThrow(

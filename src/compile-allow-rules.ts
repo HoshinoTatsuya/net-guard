@@ -2,7 +2,7 @@ import { allowRuleKey } from './allow-rule-key';
 import { ALLOW_RULE_LIMITS } from './constants/allow-rule-limits.constant';
 import { ALLOW_RULES_BRAND } from './constants/allow-rules-brand.constant';
 import { COMPILED_ALLOW_RULES } from './constants/compiled-allow-rules.constant';
-import { DEFAULT_PORT } from './constants/default-port.constant';
+import { SCHEME_TRANSPORT } from './constants/scheme-transport.constant';
 import { findAllowRule } from './find-allow-rule';
 import { parseAllowOrigin } from './parse-allow-origin';
 import { parseAllowedRange } from './parse-allowed-range';
@@ -142,16 +142,17 @@ export function compileAllowRules(input: unknown, where: string): CompiledAllowR
     } catch {
       return null;
     }
-    // ws and wss connect through the same clients as http and https: plain TCP or TLS.
-    const scheme =
-      parsed.protocol === 'ws:' ? 'http:' : parsed.protocol === 'wss:' ? 'https:' : parsed.protocol;
-    const port =
-      parsed.port === ''
-        ? scheme === 'https:'
-          ? DEFAULT_PORT.https
-          : DEFAULT_PORT.http
-        : Number(parsed.port);
-    return findAllowRule(byKey, scheme, parsed.hostname, port, port)?.label ?? null;
+    // ws and wss connect through the same clients as http and https: plain TCP or TLS. Userinfo is
+    // not part of the origin: the host decides, as at connect time (the URL check refuses such a URL
+    // on its own, before any rule).
+    const transport = Object.hasOwn(SCHEME_TRANSPORT, parsed.protocol)
+      ? SCHEME_TRANSPORT[parsed.protocol]
+      : undefined;
+    if (transport === undefined) {
+      return null;
+    }
+    const port = parsed.port === '' ? transport.port : Number(parsed.port);
+    return findAllowRule(byKey, transport.scheme, parsed.hostname, port, port)?.label ?? null;
   };
   const publicRules: AllowRules = {
     size: rules.length,

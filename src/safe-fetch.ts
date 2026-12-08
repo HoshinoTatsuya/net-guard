@@ -2,6 +2,7 @@ import { allowRulesOf } from './allow-rules-of';
 import { BlockedDestinationError } from './blocked-destination.error';
 import { compileUrlCheck } from './compile-url-check';
 import { ALLOW_RULES_BRAND } from './constants/allow-rules-brand.constant';
+import { GUARDED_DISPATCHER_BRAND } from './constants/guarded-dispatcher-brand.constant';
 import { NET_GUARD_DEFAULTS } from './constants/net-guard-defaults.constant';
 import { NET_GUARD_ERROR_CODE } from './constants/net-guard-error-code.constant';
 import { NULL_BODY_STATUSES } from './constants/null-body-statuses.constant';
@@ -55,14 +56,25 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
     'createSafeFetch',
     'the safe fetch takes the allow rules from its dispatcher: pass allow to createGuardedDispatcher',
   );
-  // The allow rules come from the dispatcher (createGuardedDispatcher records them), so the URL check
-  // and the connector cannot disagree. A foreign dispatcher carries none: allowed origins are then
-  // refused by form, which fails closed.
-  const carried =
+  // Only a dispatcher createGuardedDispatcher marked (or its compose(): undici returns a Proxy over
+  // the same Agent, so the mark reads through). A plain undici.Agent was accepted before, and then
+  // only the URL syntax was checked: a name resolving to an internal address went through.
+  const marked =
     (typeof options.dispatcher === 'object' || typeof options.dispatcher === 'function') &&
-    options.dispatcher !== null
-      ? (options.dispatcher as { [ALLOW_RULES_BRAND]?: unknown })[ALLOW_RULES_BRAND]
-      : undefined;
+    options.dispatcher !== null &&
+    (options.dispatcher as { [GUARDED_DISPATCHER_BRAND]?: unknown })[GUARDED_DISPATCHER_BRAND] === true;
+  if (!marked) {
+    throw new Error(
+      'createSafeFetch: the dispatcher is not one createGuardedDispatcher returned: with another dispatcher ' +
+        '(a plain undici.Agent, a RetryAgent or ProxyAgent around it) a name resolving to an internal address and DNS ' +
+        'rebinding are not checked. Build it with createGuardedDispatcher(undici, { agent, connect, proxy, ...policy }); ' +
+        'interceptors go through its compose(), which keeps the guard. A dispatcher from net-guard before 0.11.0 carries ' +
+        'no mark: use 0.11.0 or later for both',
+    );
+  }
+  // The allow rules come from the dispatcher (createGuardedDispatcher records them), so the URL check
+  // and the connector cannot disagree.
+  const carried = (options.dispatcher as { [ALLOW_RULES_BRAND]?: unknown })[ALLOW_RULES_BRAND];
   const rules = allowRulesOf(carried, 'createSafeFetch: the allow rules of the dispatcher');
   const check = compileUrlCheck(options, rules, 'createSafeFetch');
   const maxRedirects = requireInteger(
@@ -101,7 +113,9 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
       `request did not finish within ${timeoutMs} ms (timeoutMs), including redirects and reading the body`,
     );
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(timeout), timeoutMs);
+    // Everything that can throw on the input comes BEFORE the timer: an unparseable URL, a bad
+    // header or a signal that is not an AbortSignal used to leave a live `timeoutMs` timer
+    // (30 s by default, holding the process) because the throw happened outside the try.
     const signal = init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
     const mapError = (error: unknown): unknown => (controller.signal.reason === timeout ? timeout : error);
     let url = new URL(input instanceof URL ? input.href : input);
@@ -110,6 +124,7 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
       headers: new Headers(init.headers),
       body: init.body,
     };
+    const timer = setTimeout(() => controller.abort(timeout), timeoutMs);
     try {
       for (let redirects = 0; ; redirects++) {
         const verdict = check(url);

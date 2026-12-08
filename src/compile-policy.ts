@@ -9,6 +9,7 @@ import { IPV6_EMBEDDED_IPV4 } from './constants/ipv6-embedded-ipv4.constant';
 import { parseIpv4 } from './parse-ipv4';
 import { parseIpv6 } from './parse-ipv6';
 import { parseSubnet } from './parse-subnet';
+import { policyStringList } from './policy-string-list';
 import type { NetGuardPolicy } from './types/net-guard-policy.type';
 
 /** The policy in parsed form: subnets as bytes, name zones in ASCII. */
@@ -25,6 +26,11 @@ export interface CompiledPolicy {
   readonly globalUnicast: readonly [Uint8Array, number];
   /** The subnets from the settings alone (they are in `ipv4`/`ipv6` too): an allow rule must not overlap them. */
   readonly extraSubnets: ReadonlyArray<readonly [Uint8Array, number]>;
+  /** The settings' entries as written, index for index with `extraSubnets` and `extraNameSuffixes`: for error messages. */
+  readonly written: {
+    readonly subnets: readonly string[];
+    readonly nameSuffixes: readonly string[];
+  };
 }
 
 /** The NAT64 prefix length at which the IPv4 is the last four bytes (RFC 6052). */
@@ -45,6 +51,7 @@ const BUILT_IN: CompiledPolicy = Object.freeze({
   nat64: Object.freeze([IPV6_EMBEDDED_IPV4.nat64]),
   globalUnicast: parseSubnet(GLOBAL_UNICAST_IPV6, parseIpv6),
   extraSubnets: Object.freeze([]),
+  written: Object.freeze({ subnets: Object.freeze([]), nameSuffixes: Object.freeze([]) }),
 });
 
 /** An NSP from the settings: exactly `/96`, otherwise an exception: with another length the IPv4 is not at the end of the address. */
@@ -76,9 +83,9 @@ function normalizeSuffix(raw: string): string {
  * an edit of the array after the first call); `createGuardedLookup` parses once.
  */
 export function compilePolicy(policy: NetGuardPolicy | undefined): CompiledPolicy {
-  const subnets = policy?.extraBlockedSubnets ?? [];
-  const suffixes = policy?.extraBlockedNameSuffixes ?? [];
-  const nat64 = policy?.extraNat64Prefixes ?? [];
+  const subnets = policyStringList('extraBlockedSubnets', policy?.extraBlockedSubnets);
+  const suffixes = policyStringList('extraBlockedNameSuffixes', policy?.extraBlockedNameSuffixes);
+  const nat64 = policyStringList('extraNat64Prefixes', policy?.extraNat64Prefixes);
   if (subnets.length === 0 && suffixes.length === 0 && nat64.length === 0) {
     return BUILT_IN;
   }
@@ -99,5 +106,6 @@ export function compilePolicy(policy: NetGuardPolicy | undefined): CompiledPolic
     nat64: [...BUILT_IN.nat64, ...nat64.map(parseNat64Prefix)],
     globalUnicast: BUILT_IN.globalUnicast,
     extraSubnets,
+    written: { subnets, nameSuffixes: suffixes },
   };
 }
