@@ -46,6 +46,13 @@ Each item has a spec that was red before the fix (or, for got, a run of `scripts
 - **The system lookup ceiling is read once, at the first system lookup**, and kept in the shared state. It read `UV_THREADPOOL_SIZE` on every lookup, and libuv reads it once, at the first use of its pool: measured on Node 24.22.1 with eight equal pool tasks, an assignment in code after one `fs.readFile` left the pool at 4 threads while the ceiling rose to 3 (now it stays 1); an assignment in the body of an ESM entry, after its imports (this package included) were evaluated, gave 8 threads, so the value is not read when the package loads either. `netGuardStats().systemLookups.limit` before the first system lookup shows what the environment would give now, without fixing it; the busy errors name the pool size read. `src/system-lookup-pool.spec.ts` (red on the previous code: a ceiling of 31 and 5 lookups in a pool of 8 after the change); mutations: read on every call, 1 failed; fixed by a `netGuardStats()` call, 1.
 - `svc` in `BLOCKED_NAME_SUFFIXES` checked against the IANA root zone list (`tlds-alpha-by-domain.txt`, version 2026120800): not delegated; kept.
 
+### Fixed (an independent check, before release)
+Each item has a spec that was red before the fix and green after, and a mutation that turns it red again (counted by `Tests: N failed`); the rows were added to `scripts/client-options-probe.mjs`, which now has 58 rows (0 reach a server with axios 1.21.1, got 16.2.0 and 13.0.0; through a settings object built as 0.10.0 did, 32 do) and 9 allowed requests (all `200`).
+- **The axios check cannot be removed through the interceptor manager.** It was registered with `interceptors.request.use`, so `clear()`, `eject(0)`, a new `handlers` array or a new manager dropped it, and with `transitional.legacyInterceptorReqResOrdering: false` axios runs a later interceptor after the guard's, which could replace the transform list the check was appended to: with each of the six, a request with another agent, `httpVersion: 2` or `adapter: 'fetch'` reached the loopback server. The manager's `forEach` now hands the guard's interceptor to axios before and after the caller's (one of the two runs last in either order), and `instance.interceptors.request` is read-only. `src/guarded-axios.spec.ts`; mutations: the first hand-over removed, 1 failed; the last one removed, 1; the manager left writable, 1.
+- **A `beforeRedirect` hook that replaces follow-redirects' `nativeProtocols`** (the module that makes the next hop, as `transport` does for the first) is refused; a module ignoring the agent reached the loopback server. Mutation: 1 failed.
+- **`httpVersion` must be the number or string `1`:** an object whose `valueOf` answered `1` to the check and `2` to axios opened axios's http2 session. Mutation: 1 failed.
+- **got's `cache` option works.** got's cache path calls the `request` function as `(options, callback)` (the other form `http.request` takes), and the guard read the options as the URL and refused every cached request, also to an allowed origin (`ERR_NET_GUARD_CLIENT_OPTION`, got 16.2.0 and 13.0.0). Both forms are checked the same way now: the agent, the scheme (`http:` or `https:`, so missing is refused), `createConnection`, `socketPath`, `h2session`. With real got the allowed origin answers `200` and the second request comes from the cache; `cache` with another agent is refused. `src/guarded-got.spec.ts`; mutations: a missing scheme taken as `http:`, 1 failed; the agent unchecked in this form, 1.
+
 ### Changed (breaking, from the second review)
 - `createSafeFetch` throws on a dispatcher without the mark (see above). A dispatcher from net-guard before 0.11.0 carries none: use 0.11.0 or later for both.
 - The URL checks (`nonPublicUrlReason`, the safe fetch, every redirect hop) refuse a URL with credentials (`user:pass@`, a user or a password alone) with the new stage `userinfo`, before the allow rules: fetch refuses such a URL anyway, a client that sends them would send a secret the URL carried, and `https://trusted.example@10.0.0.1/` reads to a person as another host. `allow.match()` still names the rule by origin (userinfo is not part of it; the host decides, as at connect time). `BLOCK_STAGE.userinfo` is new.
@@ -67,7 +74,18 @@ Each item has a spec that was red before the fix (or, for got, a run of `scripts
 - A host of dots only is refused by form (stage `host`) instead of going to the resolver.
 
 ### Migration
-- `axios.create(guardedAxiosConfig(options))` → `createGuardedAxios(axios, options, { ...your axios settings })`; `got.extend(guardedGotOptions(options))` → `createGuardedGot(got, options, { ...your got settings })`. A request that passed `httpVersion: 2`, its own agent, `adapter`, `transport`, `socketPath` or `proxy` (axios), or `agent`, `request`, `h2session`, `createConnection` or a unix socket (got) is now refused: use `createGuardedHttp2Connect` for HTTP/2 and `createGuardedProxyAgents` for a proxy, and keep unix sockets outside the guard. For a total got time ceiling add `retry: { limit: 0 }`.
+- `axios.create(guardedAxiosConfig(options))` → `createGuardedAxios(axios, options, { ...your axios settings })`; `got.extend(guardedGotOptions(options))` → `createGuardedGot(got, options, { ...your got settings })`:
+
+  ```ts
+  // 0.10.0
+  const client = axios.create({ ...guardedAxiosConfig({ timeoutMs: 5_000 }), baseURL: 'https://api.example.com' });
+  const gotClient = got.extend({ prefixUrl: 'https://api.example.com' }, guardedGotOptions());
+  // 0.11.0
+  const client = createGuardedAxios(axios, { timeoutMs: 5_000 }, { baseURL: 'https://api.example.com' });
+  const gotClient = createGuardedGot(got, {}, { prefixUrl: 'https://api.example.com' });
+  ```
+
+  A request that passed `httpVersion: 2`, its own agent, `adapter`, `transport`, `socketPath` or `proxy` (axios), or `agent`, `request`, `h2session`, `createConnection` or a unix socket (got) is now refused: use `createGuardedHttp2Connect` for HTTP/2 and `createGuardedProxyAgents` for a proxy, and keep unix sockets outside the guard. For a total got time ceiling add `retry: { limit: 0 }`.
 - An exhaustive `switch` over `BlockStage` must handle `'rule-address'`.
 - Code that builds `NetGuardStats` or `BlockedEvent` values by hand (test fakes) adds `allowed: {}` and `rule: undefined`.
 - An http2 session over a unix socket or an existing socket is not a network target: connect it with `node:http2` directly, outside the guard.

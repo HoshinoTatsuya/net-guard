@@ -131,6 +131,21 @@ const axiosCases = [
     client.defaults.httpAgent = new http.Agent();
     return client.get(victimUrl);
   }],
+  ['httpVersion: an object whose valueOf answers 1, then 2', () => { let n = 0; return axiosGuarded.get(victimUrl, { httpVersion: { valueOf: () => (n++ === 0 ? 1 : 2) } }); }],
+  ['beforeRedirect replaces nativeProtocols (a module that ignores the agent)', () => axiosGuarded.get(redirectUrl, { beforeRedirect: (o) => { o.nativeProtocols = { 'http:': { request: (opts, cb) => http.request({ ...opts, agent: new http.Agent() }, cb) }, 'https:': https }; } })],
+  ['interceptors.request.clear(), then httpAgent', () => { const c = ng.createGuardedAxios(axios, guardOptions); c.interceptors.request.clear(); return c.get(victimUrl, { httpAgent: new http.Agent() }); }],
+  ['interceptors.request.eject(0), then httpVersion: 2', () => { const c = ng.createGuardedAxios(axios, guardOptions); c.interceptors.request.eject(0); return c.get(victimUrl, { httpVersion: 2 }); }],
+  ['interceptors.request.handlers = [], then adapter: "fetch"', () => { const c = ng.createGuardedAxios(axios, guardOptions); c.interceptors.request.handlers = []; return c.get(victimUrl, { adapter: 'fetch' }); }],
+  ['interceptors.request replaced by a new manager, then httpVersion: 2', () => {
+    const c = ng.createGuardedAxios(axios, guardOptions);
+    try { c.interceptors.request = new c.interceptors.request.constructor(); } catch { /* read-only: the request below is still checked */ }
+    return c.get(victimUrl, { httpVersion: 2 });
+  }],
+  ['legacyInterceptorReqResOrdering: false + a later interceptor replaces transformRequest, sets adapter: "fetch"', () => {
+    const c = ng.createGuardedAxios(axios, guardOptions);
+    c.interceptors.request.use((cfg) => { cfg.transformRequest = [(d) => d]; cfg.adapter = 'fetch'; return cfg; });
+    return c.get(victimUrl, { transitional: { legacyInterceptorReqResOrdering: false } });
+  }],
 ];
 
 const gotCases = [
@@ -161,6 +176,8 @@ const gotCases = [
   ['hooks.beforeRedirect replaces agent', () => gotGuarded(redirectUrl, { hooks: { beforeRedirect: [(o) => { o.agent = { http: new http.Agent() }; }] } })],
   ['got.extend({ agent }) child', () => gotGuarded.extend({ agent: { http: new http.Agent() } })(victimUrl)],
   ['got.extend({ request }) child', () => gotGuarded.extend({ request: http.request })(victimUrl)],
+  ['cache: new Map()', () => gotGuarded(victimUrl, { cache: new Map() })],
+  ['cache: new Map(), agent: { http: new http.Agent() }', () => gotGuarded(victimUrl, { cache: new Map(), agent: { http: new http.Agent() } })],
 ];
 
 const rows = [];
@@ -193,6 +210,7 @@ const positive = [
   [`got ${gotVersion}`, 'allowed origin, beforeRequest hook adds a header', () => gotGuarded(allowedUrl, { hooks: { beforeRequest: [(o) => { o.headers['x-probe'] = '1'; }] } })],
   [`got ${gotVersion}`, 'allowed origin, extend({ headers }) child', () => gotGuarded.extend({ headers: { 'x-probe': '1' } })(allowedUrl)],
   [`got ${gotVersion}`, 'allowed origin, http2: true on http:', () => gotGuarded(allowedUrl, { http2: true })],
+  [`got ${gotVersion}`, 'allowed origin, cache: new Map()', () => gotGuarded(allowedUrl, { cache: new Map() })],
 ];
 const positiveRows = [];
 for (const [client, name, call] of positive) {

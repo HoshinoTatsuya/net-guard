@@ -128,6 +128,27 @@ describe('createGuardedAxios with real axios: no per-request option opens an ung
         }),
     ],
     [
+      'a beforeRedirect hook replacing nativeProtocols (a module that ignores the agent)',
+      (c) =>
+        c.get(redirect(), {
+          beforeRedirect: (o: Record<string, unknown>) => {
+            o.nativeProtocols = {
+              'http:': {
+                request: (native: object, cb: () => void) =>
+                  httpRequest({ ...native, agent: new HttpAgent() }, cb),
+              },
+            };
+          },
+        }),
+    ],
+    [
+      'httpVersion: an object whose valueOf answers 1 to the check and 2 to axios',
+      (c) => {
+        let reads = 0;
+        return c.get(victim(), { httpVersion: { valueOf: () => (reads++ === 0 ? 1 : 2) } as never });
+      },
+    ],
+    [
       'a transformRequest setting this.httpAgent',
       (c) =>
         c.get(victim(), {
@@ -183,6 +204,61 @@ describe('createGuardedAxios with real axios: no per-request option opens an ung
     };
     expect({ results, reached: reached() }).toEqual({
       results: { interceptor: CLIENT_OPTION, defaults: CLIENT_OPTION, child: CLIENT_OPTION },
+      reached: 0,
+    });
+  });
+
+  it('clearing, ejecting or replacing the interceptors, or their order, does not remove the check', async () => {
+    const cleared = guardedClient(options);
+    cleared.interceptors.request.clear();
+    const ejected = guardedClient(options);
+    ejected.interceptors.request.eject(0);
+    const emptied = guardedClient(options);
+    (emptied.interceptors.request as { handlers?: unknown[] }).handlers = [];
+    const childCleared = guardedClient(options).create({});
+    childCleared.interceptors.request.clear();
+    const replaced = guardedClient(options);
+    const Manager = replaced.interceptors.request.constructor as new () => unknown;
+    const replacing = () => {
+      (replaced.interceptors as { request: unknown }).request = new Manager();
+    };
+    // axios runs request interceptors in the order they were added with this transitional flag: a later
+    // interceptor runs after the guard's and can replace the transform list the guard appended to.
+    const reordered = guardedClient(options);
+    reordered.interceptors.request.use((config) =>
+      Object.assign(config, { transformRequest: [(data: unknown) => data], adapter: 'fetch' }),
+    );
+    const results = {
+      cleared: await attempt(() => cleared.get(victim(), { httpAgent: new HttpAgent() })),
+      ejected: await attempt(() => ejected.get(victim(), { httpVersion: 2 })),
+      emptied: await attempt(() => emptied.get(victim(), { adapter: 'fetch' })),
+      childCleared: await attempt(() => childCleared.get(victim(), { httpVersion: 2 })),
+      replacing: (() => {
+        try {
+          replacing();
+          return 'replaced';
+        } catch (error) {
+          return (error as Error).constructor.name;
+        }
+      })(),
+      replaced: await attempt(() => replaced.get(victim(), { httpVersion: 2 })),
+      reordered: await attempt(() =>
+        reordered.get(victim(), { transitional: { legacyInterceptorReqResOrdering: false } as never }),
+      ),
+      // The default (legacy) order runs the interceptors added later first: the same interceptor.
+      legacyOrder: await attempt(() => reordered.get(victim())),
+    };
+    expect({ results, reached: reached() }).toEqual({
+      results: {
+        cleared: CLIENT_OPTION,
+        ejected: CLIENT_OPTION,
+        emptied: CLIENT_OPTION,
+        childCleared: CLIENT_OPTION,
+        replacing: 'TypeError',
+        replaced: CLIENT_OPTION,
+        reordered: CLIENT_OPTION,
+        legacyOrder: CLIENT_OPTION,
+      },
       reached: 0,
     });
   });

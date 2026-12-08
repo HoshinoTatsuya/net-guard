@@ -99,6 +99,63 @@ describe('createGuardedGot: the request function got calls after every hook', ()
   });
 });
 
+describe('createGuardedGot: the request function in the (options, callback) form', () => {
+  // got's cache path (the `cache` option: cacheable-request) calls request(options, callback), the
+  // target in the options, as http.request takes it.
+  const sendOptions = (guarded: Guarded, native: Native): Promise<string> =>
+    new Promise((done) => {
+      try {
+        const request = (
+          guarded.request as unknown as (o: Native, cb: (r: IncomingMessage) => void) => ClientRequest
+        )(native, (response) => {
+          response.resume();
+          response.on('end', () => done(`answered ${response.statusCode}`));
+        });
+        request.on('error', (error: NodeJS.ErrnoException) => done(error.code ?? error.message));
+        request.end();
+      } catch (error) {
+        done((error as NodeJS.ErrnoException).code ?? String(error));
+      }
+    });
+
+  it('the allowed origin answers; a loopback target, another agent, no protocol and another scheme are refused', async () => {
+    const { guarded } = capture();
+    const target = (host: string, port: number) => ({ protocol: 'http:', hostname: host, port, path: '/' });
+    const results = {
+      allowed: await sendOptions(guarded, {
+        ...target('models.internal', lab.port),
+        agent: guarded.agent.http,
+      }),
+      victim: await sendOptions(guarded, { ...target('127.0.0.1', lab.portB), agent: guarded.agent.http }),
+      otherAgent: await sendOptions(guarded, {
+        ...target('models.internal', lab.port),
+        agent: new HttpAgent(),
+      }),
+      noProtocol: await sendOptions(guarded, {
+        ...target('models.internal', lab.port),
+        protocol: undefined,
+        agent: guarded.agent.http,
+      }),
+      otherScheme: await sendOptions(guarded, {
+        ...target('models.internal', lab.port),
+        protocol: 'ftp:',
+        agent: guarded.agent.http,
+      }),
+    };
+    expect({ results, s4: lab.counts.s4, s4b: lab.counts.s4b }).toEqual({
+      results: {
+        allowed: 'answered 200',
+        victim: NET_GUARD_ERROR_CODE.blockedDestination,
+        otherAgent: NET_GUARD_ERROR_CODE.clientOption,
+        noProtocol: NET_GUARD_ERROR_CODE.clientOption,
+        otherScheme: NET_GUARD_ERROR_CODE.clientOption,
+      },
+      s4: 1,
+      s4b: 0,
+    });
+  });
+});
+
 describe('createGuardedGot: a hook that replaces request is refused', () => {
   /** got's loop: it iterates the list it holds, so a hook pushed during the round runs in it. */
   const runHooks = (options: Native & { hooks: { beforeRequest: Array<(o: Native) => void> } }): string => {

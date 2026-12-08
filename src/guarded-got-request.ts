@@ -1,4 +1,4 @@
-import type { Agent as HttpAgent } from 'node:http';
+import type { ClientRequest, Agent as HttpAgent, IncomingMessage } from 'node:http';
 import { request as httpRequest } from 'node:http';
 import type { Agent as HttpsAgent } from 'node:https';
 import { request as httpsRequest } from 'node:https';
@@ -12,16 +12,29 @@ import type { GuardedGotRequest } from './types/guarded-got-request.type';
  * around it (measured with got 16.2.0 against a loopback server, `scripts/consumer-matrix.sh`):
  * another agent, `false` or none (Node's global agent), `createConnection`, `socketPath` (unix sockets),
  * `h2session` (a session the caller opened). With this function as `request`, `http2: true` never reaches
- * got's own http2 pool: got hands the request to the function with the https agent.
+ * got's own http2 pool: got hands the request to the function with the https agent. It takes both forms
+ * of `http.request`: got's `cache` option calls it as `(options, callback)`.
  */
 export function guardedGotRequest(http: HttpAgent, https: HttpsAgent): GuardedGotRequest {
   const refuse = (reason: string): never => {
     throw clientOptionError('createGuardedGot', reason);
   };
-  return (url, options, callback) => {
-    const secure = url.protocol === 'https:';
-    if (!secure && url.protocol !== 'http:') {
-      refuse(`the scheme ${url.protocol} is not http: or https:`);
+  return ((
+    first: URL | Record<string, unknown>,
+    second?: Record<string, unknown> | ((response: IncomingMessage) => void),
+    third?: (response: IncomingMessage) => void,
+  ): ClientRequest => {
+    // got calls request(url, options, callback); its cache path (cacheable-request) calls
+    // request(options, callback) with the target in the options.
+    const url = first instanceof URL ? first : undefined;
+    const options = (url === undefined ? first : second) as Record<string, unknown>;
+    const callback = (url === undefined ? second : third) as
+      | ((response: IncomingMessage) => void)
+      | undefined;
+    const protocol = url === undefined ? options.protocol : url.protocol;
+    const secure = protocol === 'https:';
+    if (!secure && protocol !== 'http:') {
+      refuse(`the scheme ${String(protocol)} is not http: or https:`);
     }
     if (options.agent !== (secure ? https : http)) {
       refuse(
@@ -37,6 +50,9 @@ export function guardedGotRequest(http: HttpAgent, https: HttpsAgent): GuardedGo
     if (options.h2session !== undefined) {
       refuse('h2session sends the request over a session the guard never checked');
     }
+    if (url === undefined) {
+      return secure ? httpsRequest(options, callback) : httpRequest(options, callback);
+    }
     return secure ? httpsRequest(url, options, callback) : httpRequest(url, options, callback);
-  };
+  }) as GuardedGotRequest;
 }
