@@ -270,7 +270,7 @@ if (allowMismatches.length > 0) {
   process.exit(1);
 }
 // The proxy row is a configuration (axios reads HTTP_PROXY), not a URL form: net-guard "blocks" it
-// because neither of its subjects sends the request to the proxy (guardedAxiosConfig sets
+// because neither of its subjects sends the request to the proxy (createGuardedAxios fixes
 // `proxy: false`; an undici Agent does not read HTTP_PROXY), which is a choice about the deployment.
 // Say so instead of folding it into one total.
 const compared = vectors.filter((vector) => vector.scope !== 'allow');
@@ -279,7 +279,7 @@ const urlCount = compared.length - proxyCount;
 const proxyNote =
   proxyCount === 0
     ? ''
-    : `, and the ${proxyCount === 1 ? 'proxy row' : `${proxyCount} proxy rows`} because neither sends the request to the proxy (guardedAxiosConfig sets proxy: false; an undici Agent does not read HTTP_PROXY): a configuration choice`;
+    : `, and the ${proxyCount === 1 ? 'proxy row' : `${proxyCount} proxy rows`} because neither sends the request to the proxy (createGuardedAxios fixes proxy: false; an undici Agent does not read HTTP_PROXY): a configuration choice`;
 const both =
   netGuardSubjects.length === 1
     ? 'net-guard blocks'

@@ -19,8 +19,8 @@ export const BLOCKED_NAME_SUFFIXES: readonly string[] = Object.freeze([
   'home',
   // Kubernetes service names written short (`billing.prod.svc`): inside a pod the resolver's search
   // list completes them to `billing.prod.svc.cluster.local` (a ClusterIP). `svc` is not a delegated
-  // top-level domain (the root zone has none by that name as of 2026-12; checked from knowledge,
-  // the package carries no TLD list), so no public name is lost. The full form is under `local`.
+  // top-level domain (absent from the IANA list https://data.iana.org/TLD/tlds-alpha-by-domain.txt,
+  // version 2026120800; the package carries no TLD list), so no public name is lost. The full form is under `local`.
   'svc',
   // A cloud metadata service under a PUBLIC name: inside the cloud it resolves to
   // link-local, and the check by name is the only one that does not depend on

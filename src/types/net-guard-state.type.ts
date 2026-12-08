@@ -18,4 +18,9 @@ export interface NetGuardState {
    * is optional: the state could have been created by a package copy older than 0.7.0.
    */
   systemWaiting?: Array<(release: () => void) => void>;
+  /**
+   * The libuv pool size and the system lookup ceiling, read once at the first system lookup
+   * (`systemLookupPool`). Optional: absent until then, and in a state created by a copy older than 0.11.0.
+   */
+  systemPool?: { readonly size: number; readonly limit: number };
 }

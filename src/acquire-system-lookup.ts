@@ -1,5 +1,5 @@
 import { netGuardState } from './net-guard-state';
-import { systemLookupLimit } from './system-lookup-limit';
+import { systemLookupPool } from './system-lookup-pool';
 import { systemSlotRelease } from './system-slot-release';
 
 /**
@@ -10,7 +10,7 @@ import { systemSlotRelease } from './system-slot-release';
  * passes to the first waiter without returning to the shared count. A repeated call
  * of the release does nothing: a slot is never returned twice.
  */
-export function acquireSystemLookup(limit: number = systemLookupLimit()): (() => void) | null {
+export function acquireSystemLookup(limit: number = systemLookupPool().limit): (() => void) | null {
   const state = netGuardState();
   if (state.systemInFlight >= limit) {
     return null;

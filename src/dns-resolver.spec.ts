@@ -289,7 +289,7 @@ describe('system resolver (getaddrinfo): a process-wide ceiling', () => {
       waiting: [NET_GUARD_ERROR_CODE.systemLookupBusy, 'waiting.example'],
     });
     expect(waiting.error?.message).toMatch(
-      /^system resolver is busy: the lookup waited \d+ ms for a getaddrinfo slot and never started; 1 lookup\(s\) hold the ceiling of 1 \(UV_THREADPOOL_SIZE=\S+\) until getaddrinfo answers them: waiting\.example$/,
+      /^system resolver is busy: the lookup waited \d+ ms for a getaddrinfo slot and never started; 1 lookup\(s\) hold the ceiling of 1 \(libuv pool of \d+\) until getaddrinfo answers them: waiting\.example$/,
     );
   });
 

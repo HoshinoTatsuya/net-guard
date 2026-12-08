@@ -1,6 +1,6 @@
 // The subjects: each package is used the way its README shows, with axios as the HTTP client
 // (axios follows redirects and reads HTTP_PROXY, like most code that fetches user URLs). net-guard runs
-// twice: with axios (`guardedAxiosConfig`) and as the first-screen example of its README
+// twice: with axios (`createGuardedAxios`) and as the first-screen example of its README
 // (`createSafeFetch` with the guarded undici dispatcher), which uses no axios.
 // `thirdParty: true` marks a package from npm; those run the vectors with scope 'all' (vectors.mjs).
 // `netGuard: true` marks the net-guard subjects: the run fails if one of them lets a vector through.
@@ -212,8 +212,8 @@ export const SUBJECTS = [
     netGuard: true,
     title: '**net-guard** (axios)',
     version: require('../../package.json').version,
-    usage: '`axios.create(guardedAxiosConfig()).get(url)`',
-    request: (url) => axios.create(netGuard.guardedAxiosConfig()).get(url),
+    usage: '`createGuardedAxios(axios).get(url)`',
+    request: (url) => netGuard.createGuardedAxios(axios).get(url),
     isRefusal: (error) => someInChain(error, (e) => e instanceof netGuard.BlockedDestinationError),
   },
   {
@@ -240,8 +240,8 @@ export const SUBJECTS = [
     title: '**net-guard** (axios, allow rule)',
     version: require('../../package.json').version,
     usage:
-      "`axios.create(guardedAxiosConfig({ allow })).get(url)`, `allow = createAllowRules([{ origin: 'http://internal.test', addresses: ['10.0.0.5'], label: 'lab' }, { origin: 'http://flip.test', addresses: ['10.0.0.5'], label: 'lab-flip' }])`",
-    request: (url) => axios.create(netGuard.guardedAxiosConfig({ allow })).get(url),
+      "`createGuardedAxios(axios, { allow }).get(url)`, `allow = createAllowRules([{ origin: 'http://internal.test', addresses: ['10.0.0.5'], label: 'lab' }, { origin: 'http://flip.test', addresses: ['10.0.0.5'], label: 'lab-flip' }])`",
+    request: (url) => netGuard.createGuardedAxios(axios, { allow }).get(url),
     isRefusal: (error) => someInChain(error, (e) => e instanceof netGuard.BlockedDestinationError),
   },
   {

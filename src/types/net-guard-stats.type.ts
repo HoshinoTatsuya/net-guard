@@ -14,7 +14,7 @@ export interface NetGuardStats {
   readonly systemLookups: {
     /** Currently in the libuv pool (until the real getaddrinfo answer, not until the timeout). */
     readonly inFlight: number;
-    /** Concurrency ceiling, from `UV_THREADPOOL_SIZE`. */
+    /** Concurrency ceiling, from `UV_THREADPOOL_SIZE` as read at the first system lookup (before it: as the environment would give it now). */
     readonly limit: number;
     /** Waiting for a slot in the package queue (not in the libuv pool). */
     readonly waiting: number;

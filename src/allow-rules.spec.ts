@@ -1,13 +1,14 @@
 import { get as httpGet, request as httpRequest } from 'node:http';
 import { get as httpsGet } from 'node:https';
 
+import axios from 'axios';
 import * as undici from 'undici';
 
 import { BlockedDestinationError } from './blocked-destination.error';
 import type { ConnectionGuardOptions } from './connection-guard-options';
 import { createAllowRules } from './create-allow-rules';
 import { createGuardedAgents } from './guarded-agent';
-import { guardedAxiosConfig } from './guarded-axios-config';
+import { createGuardedAxios } from './guarded-axios';
 import { createGuardedConnect } from './guarded-connect';
 import { createGuardedDispatcher } from './guarded-dispatcher';
 import { netGuardStats } from './net-guard-stats';
@@ -106,11 +107,25 @@ const viaSafeFetch = (options: ConnectionGuardOptions): Client => {
 const CLIENTS: ReadonlyArray<readonly [string, (options: ConnectionGuardOptions) => Client]> = [
   ['http(s) agents', viaNodeAgents((options) => createGuardedAgents(options))],
   [
-    'axios config',
-    viaNodeAgents((options) => {
-      const config = guardedAxiosConfig(options);
-      return { http: config.httpAgent, https: config.httpsAgent };
-    }),
+    'axios',
+    (options) => {
+      const client = createGuardedAxios(axios, { ...options, ca: TLS_FIXTURE.cert });
+      return {
+        get: async (url) => {
+          try {
+            const response = await client.get(url, {
+              responseType: 'text',
+              maxRedirects: 0,
+              validateStatus: () => true,
+            });
+            return `${response.status} ${response.data}`;
+          } catch (error) {
+            return outcome(error);
+          }
+        },
+        close: async () => undefined,
+      };
+    },
   ],
   [
     'undici connector',
@@ -192,7 +207,7 @@ describe.each(CLIENTS)('allow rules through %s', (_name, create) => {
           target: 'models.internal',
           port: lab.port,
           address: '127.0.0.1',
-          via: _name === 'http(s) agents' || _name === 'axios config' ? 'agent' : 'undici',
+          via: _name === 'http(s) agents' || _name === 'axios' ? 'agent' : 'undici',
         },
       ],
     });

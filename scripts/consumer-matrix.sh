@@ -22,7 +22,14 @@
 # Tested undici majors: `UNDICI_VERSIONS` below; peerDependencies.undici
 # must cover each of them (checked by src/undici-peer.spec.ts).
 #
-# Run: scripts/consumer-matrix.sh. Directories come from mkdtemp and are removed at the end.
+# Client cases (axios, got): the same tarball in a project with real axios and got. tsc: createGuardedAxios
+# and createGuardedGot take the real modules and return their own instance types (AxiosInstance, Got); a
+# typo in the got defaults is a type error. Runtime: scripts/client-options-probe.mjs tries every
+# per-request option that could open a connection around the guarded agents against loopback servers
+# (zero may reach them) and checks that allowed requests are still answered. `CLIENT_CASES` below.
+#
+# Run: scripts/consumer-matrix.sh [undici|clients] (both by default). Directories come from mkdtemp and
+# are removed at the end.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/net-guard-consumers-XXXXXX")"
@@ -34,6 +41,9 @@ cleanup() {
 trap cleanup EXIT
 
 UNDICI_VERSIONS=(7.10.0 7.30.2 8.0.0 8.12.4)
+# "<axios> <got> <typescript>": got 16 (ESM, its own http2 pool) and got 13 (http2-wrapper).
+CLIENT_CASES=("1.21.1 16.2.0 6.0.3" "1.21.1 13.0.0 6.0.3")
+ONLY="${1:-all}"
 
 (cd "${ROOT}" && pnpm build >/dev/null && npm pack --silent --pack-destination "${WORK}" >/dev/null)
 TARBALL="$(ls "${WORK}"/hoshinotatsuya-net-guard-*.tgz)"
@@ -248,11 +258,89 @@ JSON
   fi
 }
 
-for version in "${UNDICI_VERSIONS[@]}"; do
-  run_case "${version}" 6.0.3
-done
-# TypeScript 7 on the latest undici.
-run_case 8.12.4 7.0.2
+CLIENTS_TS="import axios, { type AxiosInstance } from 'axios';
+import got, { type Got } from 'got';
+import { createAllowRules, createGuardedAxios, createGuardedGot } from '@hoshinotatsuya/net-guard';
+
+const allow = createAllowRules([{ origin: 'https://models.internal:8443', addresses: ['10.20.0.0/24'] }]);
+export const client: AxiosInstance = createGuardedAxios(axios, { allow, timeoutMs: 5_000 }, { baseURL: 'https://api.example.com' });
+export const child: AxiosInstance = client.create({ headers: { 'x-a': '1' } });
+export const fromInstance: AxiosInstance = createGuardedAxios(axios.create());
+export const gotClient: Got = createGuardedGot(got, { allow }, { prefixUrl: 'https://api.example.com', retry: { limit: 0 } });
+export const gotPlain: Got = createGuardedGot(got);
+export async function use(): Promise<string> {
+  const a = await client.get<{ b: string }>('/y');
+  const g = await gotClient.get('x').json<{ c: string }>();
+  return a.data.b + g.c;
+}
+// @ts-expect-error a typo in the got defaults is a type error
+createGuardedGot(got, {}, { prefixUrll: 'x' });
+"
+
+run_clients_case() {
+  local axios_version="$1" got_version="$2" typescript="$3"
+  local label="axios-${axios_version}-got-${got_version}-ts-${typescript}"
+  local dir="${WORK}/${label}"
+  mkdir -p "${dir}/src"
+  cat >"${dir}/package.json" <<JSON
+{
+  "name": "consumer-${label}",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hoshinotatsuya/net-guard": "file:${TARBALL}",
+    "axios": "${axios_version}",
+    "got": "${got_version}"
+  },
+  "devDependencies": {
+    "@types/node": "24.0.15",
+    "typescript": "${typescript}"
+  }
+}
+JSON
+  cat >"${dir}/tsconfig.json" <<'JSON'
+{
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "ES2024",
+    "strict": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["src"]
+}
+JSON
+  printf '%s' "${CLIENTS_TS}" >"${dir}/src/consumer.ts"
+  (cd "${dir}" && pnpm install --prefer-offline --silent >"${dir}/install.log" 2>&1) || {
+    echo "${label}: install failed"; tail -5 "${dir}/install.log"; failures=$((failures + 1)); return
+  }
+  if (cd "${dir}" && node_modules/.bin/tsc -p tsconfig.json >"${dir}/tsc.log" 2>&1); then
+    echo "${label}: tsc green"
+  else
+    echo "${label}: tsc RED"; head -8 "${dir}/tsc.log"; failures=$((failures + 1))
+  fi
+  if (cd "${dir}" && node "${ROOT}/scripts/client-options-probe.mjs" >"${dir}/runtime.log" 2>&1); then
+    echo "${label}: runtime green ($(tail -1 "${dir}/runtime.log"))"
+  else
+    echo "${label}: runtime RED"; grep -E 'YES|not answered|Error' "${dir}/runtime.log" | head -30; failures=$((failures + 1))
+  fi
+}
+
+if [[ "${ONLY}" == all || "${ONLY}" == undici ]]; then
+  for version in "${UNDICI_VERSIONS[@]}"; do
+    run_case "${version}" 6.0.3
+  done
+  # TypeScript 7 on the latest undici.
+  run_case 8.12.4 7.0.2
+fi
+if [[ "${ONLY}" == all || "${ONLY}" == clients ]]; then
+  for client_case in "${CLIENT_CASES[@]}"; do
+    # shellcheck disable=SC2086 # three words on purpose
+    run_clients_case ${client_case}
+  done
+fi
 
 if [[ "${failures}" -gt 0 ]]; then
   echo "consumer matrix: ${failures} red"

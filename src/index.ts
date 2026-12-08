@@ -15,7 +15,8 @@ export {
   createGuardedHttpAgent,
   createGuardedHttpsAgent,
 } from './guarded-agent';
-export { guardedAxiosConfig } from './guarded-axios-config';
+export type { AxiosInstanceLike } from './guarded-axios';
+export { createGuardedAxios } from './guarded-axios';
 export type {
   GuardedConnectOptions,
   UndiciBuildConnector,
@@ -25,7 +26,7 @@ export type {
 } from './guarded-connect';
 export { createGuardedConnect } from './guarded-connect';
 export { createGuardedDispatcher } from './guarded-dispatcher';
-export { guardedGotOptions } from './guarded-got-options';
+export { createGuardedGot } from './guarded-got';
 export type { GuardedHttp2Connect } from './guarded-http2-connect';
 export { createGuardedHttp2Connect } from './guarded-http2-connect';
 export type {

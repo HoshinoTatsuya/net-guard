@@ -1,78 +1,12 @@
 import { buildConnector, Agent as UndiciAgent } from 'undici';
 
 import { BlockedDestinationError } from './blocked-destination.error';
-import { NET_GUARD_DEFAULTS } from './constants/net-guard-defaults.constant';
-import { guardedAxiosConfig } from './guarded-axios-config';
 import { createGuardedDispatcher } from './guarded-dispatcher';
-import { guardedGotOptions } from './guarded-got-options';
 import { createGuardedLookup } from './guarded-lookup';
 import { netGuardStats } from './net-guard-stats';
 import type { BlockedEvent } from './types/blocked-event.type';
 
-/** Ready-made client hookups: the shape of the options and that the agents/connector in them are guarded. */
-const refusedBy = (agent: unknown, host: string) =>
-  new Promise<Error | null>((done) => {
-    (agent as { createConnection: (o: object, cb: (e: Error | null) => void) => unknown }).createConnection(
-      { host, port: 80 },
-      (error) => done(error),
-    );
-  });
-
-describe('guardedAxiosConfig', () => {
-  it('a pair of guarded agents, proxy: false, default ceilings', async () => {
-    const config = guardedAxiosConfig();
-    expect({
-      proxy: config.proxy,
-      maxRedirects: config.maxRedirects,
-      maxContentLength: config.maxContentLength,
-      maxBodyLength: config.maxBodyLength,
-      timeout: config.timeout,
-      http: (await refusedBy(config.httpAgent, '169.254.169.254')) instanceof BlockedDestinationError,
-      https: (await refusedBy(config.httpsAgent, '10.0.0.1')) instanceof BlockedDestinationError,
-    }).toEqual({
-      proxy: false,
-      maxRedirects: NET_GUARD_DEFAULTS.maxRedirects,
-      maxContentLength: NET_GUARD_DEFAULTS.maxResponseBytes,
-      maxBodyLength: NET_GUARD_DEFAULTS.maxResponseBytes,
-      timeout: NET_GUARD_DEFAULTS.fetchTimeoutMs,
-      http: true,
-      https: true,
-    });
-  });
-
-  it('the caller policy and ceilings reach the agents', async () => {
-    const config = guardedAxiosConfig({
-      extraBlockedSubnets: ['93.184.216.0/24'],
-      maxRedirects: 2,
-      timeoutMs: 5,
-    });
-    expect({
-      blocked: (await refusedBy(config.httpAgent, '93.184.216.34')) instanceof BlockedDestinationError,
-      maxRedirects: config.maxRedirects,
-      timeout: config.timeout,
-    }).toEqual({ blocked: true, maxRedirects: 2, timeout: 5 });
-  });
-});
-
-describe('guardedGotOptions', () => {
-  it('agents per protocol, http2: false, ceilings', async () => {
-    const options = guardedGotOptions({ maxRedirects: 3 });
-    expect({
-      http2: options.http2,
-      maxRedirects: options.maxRedirects,
-      timeout: options.timeout,
-      http: (await refusedBy(options.agent.http, '127.0.0.1')) instanceof BlockedDestinationError,
-      https: (await refusedBy(options.agent.https, '127.0.0.1')) instanceof BlockedDestinationError,
-    }).toEqual({
-      http2: false,
-      maxRedirects: 3,
-      timeout: { request: NET_GUARD_DEFAULTS.fetchTimeoutMs },
-      http: true,
-      https: true,
-    });
-  });
-});
-
+/** Ready-made client hookups: the undici dispatcher is guarded (axios and got: guarded-axios.spec.ts, guarded-got.spec.ts). */
 describe('createGuardedDispatcher', () => {
   it('undici Agent with a guarded connector; agent.connect is an exception', async () => {
     const dispatcher = createGuardedDispatcher({ Agent: UndiciAgent, buildConnector } as never, {

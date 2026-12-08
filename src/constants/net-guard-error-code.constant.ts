@@ -18,6 +18,11 @@ export const NET_GUARD_ERROR_CODE = {
   fetchTimeout: 'ERR_NET_GUARD_FETCH_TIMEOUT',
   /** The proxy did not open a tunnel (`CONNECT` answered non-2xx) or answered off-protocol. */
   proxyTunnelFailed: 'ERR_NET_GUARD_PROXY_TUNNEL_FAILED',
+  /**
+   * `createGuardedAxios` / `createGuardedGot`: a request (or an interceptor, a hook, a transform) set an
+   * option with which the client would connect around the guarded agents; refused before connecting.
+   */
+  clientOption: 'ERR_NET_GUARD_CLIENT_OPTION',
 } as const;
 
 deepFreeze(NET_GUARD_ERROR_CODE);

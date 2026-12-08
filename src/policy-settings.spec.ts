@@ -1,7 +1,9 @@
+import axios from 'axios';
+
 import { compilePolicy } from './compile-policy';
 import { createAllowRules } from './create-allow-rules';
 import { createGuardedAgents } from './guarded-agent';
-import { guardedAxiosConfig } from './guarded-axios-config';
+import { createGuardedAxios } from './guarded-axios';
 import { nonPublicHostReason } from './non-public-host-reason';
 import { nonPublicUrlReason } from './non-public-url-reason';
 
@@ -69,13 +71,7 @@ describe('createGuardedAgents: one guard for both agents', () => {
     const lookup = (agent: object) => (agent as { options: { lookup?: unknown } }).options.lookup;
     expect(typeof lookup(agents.http)).toBe('function');
     expect(lookup(agents.http)).toBe(lookup(agents.https));
-    const axios = guardedAxiosConfig();
-    expect(lookup(axios.httpAgent)).toBe(lookup(axios.httpsAgent));
-  });
-});
-
-describe('guardedAxiosConfig: HTTP/1 is pinned', () => {
-  it('httpVersion is 1: axios 1.x with httpVersion 2 opens its own http2 session and the agents never see it', () => {
-    expect((guardedAxiosConfig() as { httpVersion?: unknown }).httpVersion).toBe(1);
+    const { defaults } = createGuardedAxios(axios);
+    expect(lookup(defaults.httpAgent)).toBe(lookup(defaults.httpsAgent));
   });
 });

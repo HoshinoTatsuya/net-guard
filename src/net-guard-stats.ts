@@ -18,7 +18,8 @@ export function netGuardStats(): NetGuardStats {
     allowed: Object.freeze(Object.fromEntries(state.allowed ?? [])),
     systemLookups: Object.freeze({
       inFlight: state.systemInFlight,
-      limit: systemLookupLimit(),
+      // Before the first system lookup: what the environment would give now, without fixing it.
+      limit: state.systemPool?.limit ?? systemLookupLimit(),
       waiting: state.systemWaiting?.length ?? 0,
       refused: state.systemRefused,
     }),

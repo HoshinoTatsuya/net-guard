@@ -1,12 +1,13 @@
 // Other clients: axios, got, node:http2, HTTP proxies; extra rules; audit and metrics.
 import {
+  createGuardedAxios,
+  createGuardedGot,
   createGuardedHttp2Connect,
   createGuardedProxyAgents,
-  guardedAxiosConfig,
-  guardedGotOptions,
   netGuardStats,
   type OnBlocked,
 } from '@hoshinotatsuya/net-guard';
+import axios from 'axios';
 
 const onBlocked: OnBlocked = (event) => console.warn('blocked', event.stage, event.target, event.reason);
 
@@ -17,11 +18,16 @@ const policy = {
   onBlocked,
 };
 
-// axios.create(axiosConfig): guarded agents, proxy: false, redirect, size and time limits.
-export const axiosConfig = guardedAxiosConfig({ ...policy, timeoutMs: 10_000 });
+// axios: an instance that connects only through the guarded agents, whatever a request passes.
+export const api = createGuardedAxios(
+  axios,
+  { ...policy, timeoutMs: 10_000 },
+  { baseURL: 'https://api.example.com' },
+);
 
-// got.extend(gotOptions): guarded agents, http2: false (got's http2 bypasses agents).
-export const gotOptions = guardedGotOptions(policy);
+// got is ESM-only: pass the got you import (`import got from 'got'`); the same holds per request.
+export const guardedGot = <G>(got: { extend(...options: object[]): G }) =>
+  createGuardedGot(got, policy, { retry: { limit: 0 } });
 
 // node:http2 bypasses http(s) agents: use the guarded connect.
 const connect = createGuardedHttp2Connect({ ...policy, allowedPorts: [443, 8443] });

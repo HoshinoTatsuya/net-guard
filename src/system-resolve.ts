@@ -4,7 +4,7 @@ import { acquireSystemLookup } from './acquire-system-lookup';
 import { NET_GUARD_ERROR_CODE } from './constants/net-guard-error-code.constant';
 import { SYSTEM_LOOKUP } from './constants/system-lookup.constant';
 import { netGuardState } from './net-guard-state';
-import { systemLookupLimit } from './system-lookup-limit';
+import { systemLookupPool } from './system-lookup-pool';
 import type { ResolveAllAddresses } from './types/resolve-all-addresses.type';
 
 /**
@@ -35,7 +35,7 @@ export const systemResolve: ResolveAllAddresses = (hostname, options, callback) 
       callback(error as NodeJS.ErrnoException, []);
     }
   };
-  const limit = systemLookupLimit();
+  const { limit, size } = systemLookupPool();
   const release = acquireSystemLookup(limit);
   if (release !== null) {
     // A synchronous dns.lookup exception stays an exception, as before: the caller catches it.
@@ -58,7 +58,7 @@ export const systemResolve: ResolveAllAddresses = (hostname, options, callback) 
     const busy = Object.assign(
       new Error(
         `system resolver is busy: ${state.systemInFlight} lookup(s) are waiting for a getaddrinfo answer ` +
-          `(ceiling ${limit} with UV_THREADPOOL_SIZE=${process.env.UV_THREADPOOL_SIZE ?? 4}) and another ` +
+          `(ceiling ${limit} for a libuv pool of ${size}) and another ` +
           `${waiting.length} are waiting for a slot: ${hostname}`,
       ),
       { code: NET_GUARD_ERROR_CODE.systemLookupBusy, hostname },
@@ -80,7 +80,7 @@ export const systemResolve: ResolveAllAddresses = (hostname, options, callback) 
       new Error(
         `system resolver is busy: the lookup waited ${Date.now() - queuedAt} ms for a getaddrinfo slot and never ` +
           `started; ${state.systemInFlight} lookup(s) hold the ceiling of ${limit} ` +
-          `(UV_THREADPOOL_SIZE=${process.env.UV_THREADPOOL_SIZE ?? 4}) until getaddrinfo answers them: ${hostname}`,
+          `(libuv pool of ${size}) until getaddrinfo answers them: ${hostname}`,
       ),
       { code: NET_GUARD_ERROR_CODE.systemLookupBusy, hostname },
     );
