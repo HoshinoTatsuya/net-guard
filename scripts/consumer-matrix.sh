@@ -41,8 +41,8 @@ cleanup() {
 trap cleanup EXIT
 
 UNDICI_VERSIONS=(7.10.0 7.30.2 8.0.0 8.12.4)
-# "<axios> <got> <typescript>": got 16 (ESM, its own http2 pool) and got 13 (http2-wrapper).
-CLIENT_CASES=("1.21.1 16.2.0 6.0.3" "1.21.1 13.0.0 6.0.3")
+# "<axios> <got> <typescript>": got 16 (ESM, its own http2 pool), 15 and 14, and got 13 (http2-wrapper).
+CLIENT_CASES=("1.21.1 16.2.0 6.0.3" "1.21.1 15.1.0 6.0.3" "1.21.1 14.6.6 6.0.3" "1.21.1 13.0.0 6.0.3")
 ONLY="${1:-all}"
 
 (cd "${ROOT}" && pnpm build >/dev/null && npm pack --silent --pack-destination "${WORK}" >/dev/null)
