@@ -9,6 +9,12 @@ import type { NetGuardState } from './types/net-guard-state.type';
 export function netGuardState(): NetGuardState {
   const STATE_KEY = Symbol.for('@hoshinotatsuya/net-guard.state.v1');
   const holder = globalThis as { [STATE_KEY]?: NetGuardState };
-  holder[STATE_KEY] ??= { blocked: new Map(), systemInFlight: 0, systemRefused: 0, systemWaiting: [] };
+  holder[STATE_KEY] ??= {
+    blocked: new Map(),
+    allowed: new Map(),
+    systemInFlight: 0,
+    systemRefused: 0,
+    systemWaiting: [],
+  };
   return holder[STATE_KEY];
 }

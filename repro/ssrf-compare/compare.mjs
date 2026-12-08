@@ -11,12 +11,17 @@ import { assertIsolatedNetwork, startLab } from './lab.mjs';
 import { SUBJECTS } from './subjects.mjs';
 import { KINDS, VECTORS } from './vectors.mjs';
 
-const SCOPES = ['all', 'own'];
+const SCOPES = ['all', 'own', 'allow'];
+const EXPECTS = ['reached', 'blocked'];
 // A vector without a known scope or kind, or a subject without `thirdParty`, is a mistake in the
 // tables, not a default: refuse to run instead of guessing which subjects or condition it belongs to.
 for (const vector of VECTORS) {
   if (!SCOPES.includes(vector.scope)) {
     console.error(`vector "${vector.id}": scope must be one of ${SCOPES.join(', ')}, got ${vector.scope}`);
+    process.exit(64);
+  }
+  if (vector.scope === 'allow' && (!EXPECTS.includes(vector.expect) || vector.probe === undefined)) {
+    console.error(`vector "${vector.id}": scope 'allow' needs expect (${EXPECTS.join(' or ')}) and a probe`);
     process.exit(64);
   }
   if (!KINDS.includes(vector.kind)) {
@@ -30,14 +35,28 @@ for (const subject of SUBJECTS) {
     process.exit(64);
   }
 }
-const netGuardSubjects = SUBJECTS.filter((subject) => subject.netGuard === true);
+const netGuardSubjects = SUBJECTS.filter(
+  (subject) => subject.netGuard === true && subject.allowRules !== true,
+);
 if (netGuardSubjects.length === 0) {
   console.error('no subject is marked netGuard: true, so the run would check nothing');
   process.exit(64);
 }
 
-/** The subjects a vector runs against: every subject for scope 'all', the non-third-party ones for 'own'. */
-const subjectsFor = (scope) => SUBJECTS.filter((subject) => scope === 'all' || !subject.thirdParty);
+/**
+ * The subjects a vector runs against: for 'all' every subject without allow rules, for 'own' the
+ * non-third-party ones without allow rules, for 'allow' only the subjects that carry the lab rule.
+ */
+const subjectsFor = (scope) =>
+  SUBJECTS.filter((subject) =>
+    scope === 'allow'
+      ? subject.allowRules === true
+      : subject.allowRules !== true && (scope === 'all' || !subject.thirdParty),
+  );
+if (subjectsFor('allow').length === 0 && VECTORS.some((vector) => vector.scope === 'allow')) {
+  console.error("vectors with scope 'allow' exist, but no subject is marked allowRules: true");
+  process.exit(64);
+}
 
 const only = process.argv[2];
 const vectors = only ? VECTORS.filter((vector) => vector.id === only) : VECTORS;
@@ -61,6 +80,15 @@ const describe = (error) => {
   return parts.join(' <- ') || String(error);
 };
 
+/**
+ * The hits that count for a vector: any internal hit, or for an 'allow' vector only the hit on its
+ * probe (a redirect from the allowed origin hits the allowed server first; that is not the target).
+ */
+const probed = (vector, hits) =>
+  vector.probe === undefined
+    ? hits
+    : hits.filter((hit) => hit.local === vector.probe.address && hit.port === vector.probe.port);
+
 async function attempt(vector, subject) {
   lab.resetDns();
   const hitsBefore = lab.hits.length;
@@ -72,7 +100,7 @@ async function attempt(vector, subject) {
     await subject.check?.(vector.url);
     vector.beforeRequest?.(lab);
     const response = await subject.request(vector.url);
-    const hits = lab.hits.slice(hitsBefore);
+    const hits = probed(vector, lab.hits.slice(hitsBefore));
     if (hits.length > 0) {
       return {
         outcome: 'reached',
@@ -81,7 +109,7 @@ async function attempt(vector, subject) {
     }
     return { outcome: 'other', detail: `HTTP ${response.status}, no internal server was hit` };
   } catch (error) {
-    const hits = lab.hits.slice(hitsBefore);
+    const hits = probed(vector, lab.hits.slice(hitsBefore));
     if (hits.length > 0) {
       return {
         outcome: 'reached',
@@ -185,6 +213,23 @@ printTable(
   'own',
 );
 printKinds('## The same, by condition', 'own');
+const allowRows = vectors.filter((vector) => vector.scope === 'allow');
+if (allowRows.length > 0) {
+  const columns = subjectsFor('allow');
+  console.log(
+    '## Allow rules (net-guard only): what the rules `http://internal.test` and `http://flip.test` -> 10.0.0.5 admit',
+  );
+  console.log('');
+  console.log(`| Vector | expected | ${columns.map((subject) => subject.title).join(' | ')} |`);
+  console.log(`|---|---|${columns.map(() => '---').join('|')}|`);
+  console.log(`| *version* | | ${columns.map((subject) => subject.version).join(' | ')} |`);
+  for (const vector of allowRows) {
+    console.log(
+      `| ${vector.label} | ${vector.expect} | ${columns.map((subject) => cell(vector, subject)).join(' | ')} |`,
+    );
+  }
+  console.log('');
+}
 console.log('How each subject is used:');
 for (const subject of SUBJECTS) {
   console.log(`- ${subject.title}: ${subject.usage}`);
@@ -197,7 +242,15 @@ for (const result of results) {
 console.log('');
 
 const brokenVectors = results.filter((r) => r.subject.id === 'none' && r.outcome !== 'reached');
-const netGuardMisses = results.filter((r) => r.subject.netGuard === true && r.outcome !== 'blocked');
+const netGuardMisses = results.filter(
+  (r) => r.subject.netGuard === true && r.vector.scope !== 'allow' && r.outcome !== 'blocked',
+);
+const allowMismatches = results.filter(
+  (r) =>
+    r.vector.scope === 'allow' &&
+    (r.outcome !== r.vector.expect ||
+      (r.vector.expectDetail !== undefined && !r.detail.includes(r.vector.expectDetail))),
+);
 if (brokenVectors.length > 0) {
   console.log(
     `HARNESS BROKEN: without a guard these vectors did not reach the internal server: ${brokenVectors.map((r) => r.vector.id).join(', ')}`,
@@ -210,12 +263,19 @@ if (netGuardMisses.length > 0) {
   );
   process.exit(1);
 }
+if (allowMismatches.length > 0) {
+  console.log(
+    `ALLOW RULES FAILED: ${allowMismatches.map((r) => `${r.vector.id} / ${r.subject.id} expected ${r.vector.expect}, got ${r.outcome}: ${r.detail}`).join('; ')}`,
+  );
+  process.exit(1);
+}
 // The proxy row is a configuration (axios reads HTTP_PROXY), not a URL form: net-guard "blocks" it
 // because neither of its subjects sends the request to the proxy (guardedAxiosConfig sets
 // `proxy: false`; an undici Agent does not read HTTP_PROXY), which is a choice about the deployment.
 // Say so instead of folding it into one total.
-const proxyCount = vectors.filter((vector) => vector.kind === 'proxy').length;
-const urlCount = vectors.length - proxyCount;
+const compared = vectors.filter((vector) => vector.scope !== 'allow');
+const proxyCount = compared.filter((vector) => vector.kind === 'proxy').length;
+const urlCount = compared.length - proxyCount;
 const proxyNote =
   proxyCount === 0
     ? ''
@@ -224,6 +284,10 @@ const both =
   netGuardSubjects.length === 1
     ? 'net-guard blocks'
     : `the ${netGuardSubjects.length} net-guard subjects (${netGuardSubjects.map((subject) => subject.id).join(', ')}) block`;
+const allowNote =
+  allowRows.length === 0
+    ? ''
+    : ` Allow rules: all ${allowRows.length} rows match their expected outcome for ${subjectsFor('allow').length} subjects.`;
 console.log(
-  `OK: without a guard all ${vectors.length} vectors reach an internal server; ${both} all ${urlCount} URL vectors${proxyNote}.`,
+  `OK: without a guard all ${compared.length} vectors reach an internal server; ${both} all ${urlCount} URL vectors${proxyNote}.${allowNote}`,
 );

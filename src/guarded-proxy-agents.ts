@@ -50,7 +50,7 @@ export function createGuardedProxyAgents(options: GuardedProxyAgentOptions): {
     TIMER.maxDelayMs,
   );
   const { guard: guardOptions, rest: agentOptions } = splitGuardOptions(rest);
-  const guard = createConnectionGuard(guardOptions);
+  const guard = createConnectionGuard(guardOptions, 'proxy-tunnel', 'createGuardedProxyAgents');
 
   const tunnel = (
     options: ClientRequestArgs,
@@ -69,9 +69,11 @@ export function createGuardedProxyAgents(options: GuardedProxyAgentOptions): {
     const deliver = callback as (error: Error | null, socket: Duplex | null) => void;
     const host = options.host || 'localhost';
     const defaultPort = tls ? DEFAULT_PORT.https : DEFAULT_PORT.http;
-    const refused = options.path
-      ? guard.refuseSocketPath(options.path)
-      : guard.refuse(host, options.port, defaultPort);
+    // Allow rules apply to the tunnel target (`tls` = https), never to the proxy itself.
+    const admission = options.path
+      ? { error: guard.refuseSocketPath(options.path) }
+      : guard.admit(tls ? 'https:' : 'http:', host, options.port, defaultPort);
+    const refused = admission.error;
     if (refused !== null) {
       // A rejection before I/O is asynchronous, like a socket rejection: the agent does not expect the callback before the return.
       process.nextTick(deliver, refused, null);
@@ -81,7 +83,7 @@ export function createGuardedProxyAgents(options: GuardedProxyAgentOptions): {
     // The tunnel callback is asynchronous anyway (the proxy response). The socket is handed over IMMEDIATELY, without
     // nextTick: between the handover and the caller subscribing to 'error' there must be no
     // turn in which an already read connection reset fires into nowhere.
-    connectViaProxy(guard, proxyUrl, host, port, timeoutMs, (error, socket) => {
+    connectViaProxy(admission.lookup, proxyUrl, host, port, timeoutMs, (error, socket) => {
       if (error !== null || socket === null) {
         deliver(error, null);
         return;
@@ -118,7 +120,10 @@ export function createGuardedProxyAgents(options: GuardedProxyAgentOptions): {
       return tunnel(connectOptions, callback, true);
     }
   }
-  const agents = { http: new ProxyHttpAgent(agentOptions), https: new ProxyHttpsAgent(agentOptions) };
+  const agents = {
+    http: new ProxyHttpAgent(agentOptions),
+    https: new ProxyHttpsAgent(agentOptions),
+  };
   refuseNodeProxyConfig('createGuardedProxyAgents', agents.http);
   refuseNodeProxyConfig('createGuardedProxyAgents', agents.https);
   return agents;

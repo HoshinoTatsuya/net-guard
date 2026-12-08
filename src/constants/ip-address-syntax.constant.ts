@@ -29,4 +29,6 @@ export const IP_ADDRESS_SYNTAX = {
   brackets: /^\[(.*)\]$/,
   /** A name zone from the settings after conversion to ASCII: dot-separated labels. */
   nameSuffix: /^[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$/,
+  /** Trailing dots of a name: `models.internal.` is the same FQDN as `models.internal`. */
+  trailingDots: /\.+$/,
 } as const;

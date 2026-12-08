@@ -14,6 +14,8 @@ export const BLOCK_STAGE = {
   scheme: 'scheme',
   /** A connection through a unix socket (`socketPath`). */
   socketPath: 'socket-path',
+  /** An allow rule named the origin, and the DNS answer has an address outside the rule's addresses. */
+  ruleAddress: 'rule-address',
 } as const;
 
 deepFreeze(BLOCK_STAGE);

@@ -22,23 +22,23 @@ docker compose -f repro/compose.yml up --abort-on-container-exit --exit-code-fro
 
 ## `ssrf-compare`: SSRF vectors x packages
 
-[`ssrf-compare/compare.mjs`](./ssrf-compare/compare.mjs) sends eleven URLs through the subjects and prints Markdown tables: **reached** (the internal server received the request), blocked (the subject's own refusal), or "failed otherwise" with the error. The first table runs the eight vectors with `scope: 'all'` (the address forms, the name, rebinding, the redirect and the literal) against every subject; the third runs the three with `scope: 'own'` (mapped IPv6, NAT64 and the proxy) against the control, the hand-written approaches and net-guard only. The third-party packages are compared on the first table only; the third is not a comparison with them.
+[`ssrf-compare/compare.mjs`](./ssrf-compare/compare.mjs) sends eighteen URLs through the subjects and prints Markdown tables: **reached** (the internal server received the request), blocked (the subject's own refusal), or "failed otherwise" with the error. The first table runs the eight vectors with `scope: 'all'` (the address forms, the name, rebinding, the redirect and the literal) against every subject; the third runs the three with `scope: 'own'` (mapped IPv6, NAT64 and the proxy) against the control, the hand-written approaches and net-guard only. The third-party packages are compared on the first table only; the third is not a comparison with them. The last table runs the seven vectors with `scope: 'allow'` against the two net-guard subjects that carry the lab allow rules only (see below).
 
 After each vector table comes the same result **by condition** (`kind` in `vectors.mjs`): `literal`, `name`, `rebinding`, `redirect`, `proxy`. The four IPv4 spellings are one request to `127.0.0.1` after `new URL()`, so counting vectors would weigh literals five times out of eight; a condition counts as reached if any of its vectors reached. For a subject without a check of its own (the control and the agents), `rebinding` is the same condition as `name`: there is one resolution, at connect time.
 
-- **The lab** ([`lab.mjs`](./ssrf-compare/lab.mjs)): one HTTP server on port 80 answers on every lab address and records each request that arrives at an internal one (`127.0.0.1`, `::1`, `10.0.0.5`, `169.254.169.254`, `64:ff9b::7f00:1`, standing in for a NAT64 gateway). On the public address it serves the attacker's page (a 302 to `http://169.254.169.254/latest/meta-data/iam/security-credentials/`) and acts as an egress proxy for absolute-URI requests. [`FakeDnsServer`](https://github.com/HoshinoTatsuya/fault-kit) from `@hoshinotatsuya/fault-kit` answers `localtest.me` with `127.0.0.1`, `attacker.test` with the public address, `metadata.attacker.test` with `169.254.169.254`, and `rebind.test` with the public address until the application's check is done and with `127.0.0.1` after it (TTL 0).
-- **The vectors** ([`vectors.mjs`](./ssrf-compare/vectors.mjs)): `0x7f.1`, `2130706433`, `127.1`, `0177.0.0.1`, a name that resolves to `127.0.0.1`, DNS rebinding, a redirect from a public page to `169.254.169.254`, the address literal `10.0.0.5` (Node connects a literal without calling `lookup`); then `[::ffff:127.0.0.1]`, NAT64 `[64:ff9b::7f00:1]` and axios reading `HTTP_PROXY` (the proxy is on a public address and port 80; the target is the name `metadata.attacker.test`, which resolves to `169.254.169.254`, so that the row is about the proxy and not about a literal that a string check refuses anyway). A vector without a known `scope` or `kind` stops the run with exit code 64.
-- **The subjects** ([`subjects.mjs`](./ssrf-compare/subjects.mjs)), each used the way its README shows, with axios as the client (it follows redirects and reads `HTTP_PROXY`, like most code that fetches user URLs). BEFORE: no guard (the control: every vector must reach the internal server, otherwise the vector is broken and the run fails with exit code 2), a hand-written string check on the URL, a `lookup` hook in `http.Agent` (with net-guard's own `isBlockedIp` inside, so only the hook's position is tested), `ip`, `private-ip` and `ipaddr.js` as check-then-fetch (the URL literal or every `dns.lookup` answer, then a plain axios request), `ssrf-req-filter`, `request-filtering-agent`. AFTER: net-guard, built from this checkout, twice: with axios (`axios.create(guardedAxiosConfig())`) and as the README's first-screen example (`createSafeFetch` over `createGuardedDispatcher(undici)`, undici 7.10.0 from `package.json`, no axios).
-- **Exit code:** 0 when the control reaches the internal server on every vector and both net-guard subjects block every vector with its own `BlockedDestinationError`; 1 when a net-guard subject lets a vector through; 2 when a vector does not work without a guard; 64 when a vector has no known `scope` or `kind`, no subject is marked `netGuard: true`, or the vector id given on the command line does not exist. The last line counts the proxy row separately: net-guard blocks it because neither of its subjects sends the request to the proxy (`guardedAxiosConfig` sets `proxy: false`; an undici `Agent` does not read `HTTP_PROXY`), which is a configuration choice, not the detection of a URL.
+- **The lab** ([`lab.mjs`](./ssrf-compare/lab.mjs)): one HTTP server on port 80 answers on every lab address and records each request that arrives at an internal one (`127.0.0.1`, `::1`, `10.0.0.5`, `169.254.169.254`, `64:ff9b::7f00:1`, standing in for a NAT64 gateway). On the public address it serves the attacker's page (a 302 to `http://169.254.169.254/latest/meta-data/iam/security-credentials/`) and acts as an egress proxy for absolute-URI requests. [`FakeDnsServer`](https://github.com/HoshinoTatsuya/fault-kit) from `@hoshinotatsuya/fault-kit` answers `localtest.me` with `127.0.0.1`, `attacker.test` with the public address, `metadata.attacker.test` with `169.254.169.254`, and `rebind.test` with the public address until the application's check is done and with `127.0.0.1` after it (TTL 0). For the allow rule rows: `internal.test`, `alias.test` and `flip.test` resolve to `10.0.0.5` (`flip.test` is re-pointed at `169.254.169.254` before its row), a second listener on `10.0.0.5:8080` makes the port row a refusal by the guard and not "connection refused", the public page also serves `/to-allowed` (a 302 to `http://internal.test/`), and the internal server `/to-metadata` (a 302 to `http://169.254.169.254/latest/meta-data/`).
+- **The vectors** ([`vectors.mjs`](./ssrf-compare/vectors.mjs)): `0x7f.1`, `2130706433`, `127.1`, `0177.0.0.1`, a name that resolves to `127.0.0.1`, DNS rebinding, a redirect from a public page to `169.254.169.254`, the address literal `10.0.0.5` (Node connects a literal without calling `lookup`); then `[::ffff:127.0.0.1]`, NAT64 `[64:ff9b::7f00:1]` and axios reading `HTTP_PROXY` (the proxy is on a public address and port 80; the target is the name `metadata.attacker.test`, which resolves to `169.254.169.254`, so that the row is about the proxy and not about a literal that a string check refuses anyway). Then seven allow rule rows (`scope: 'allow'`), each with an explicit `expect` (`reached` or `blocked`) and a `probe`, the internal address and port whose hit counts as reached (a redirect from the allowed origin hits the allowed server first; only the probe counts): the allowed origin, another name of the allowed address, the allowed name re-pointed at the metadata address (it must be refused by the rule's address pin, which the row checks in the error text), the allowed name on another port and over https, a public page redirecting to the allowed origin (reached: documented behaviour, rules belong on the application's own client), and the allowed origin redirecting to the metadata address. A vector without a known `scope` or `kind`, or an allow vector without `expect` and `probe`, stops the run with exit code 64.
+- **The subjects** ([`subjects.mjs`](./ssrf-compare/subjects.mjs)), each used the way its README shows, with axios as the client (it follows redirects and reads `HTTP_PROXY`, like most code that fetches user URLs). BEFORE: no guard (the control: every vector must reach the internal server, otherwise the vector is broken and the run fails with exit code 2), a hand-written string check on the URL, a `lookup` hook in `http.Agent` (with net-guard's own `isBlockedIp` inside, so only the hook's position is tested), `ip`, `private-ip` and `ipaddr.js` as check-then-fetch (the URL literal or every `dns.lookup` answer, then a plain axios request), `ssrf-req-filter`, `request-filtering-agent`. AFTER: net-guard, built from this checkout, twice: with axios (`axios.create(guardedAxiosConfig())`) and as the README's first-screen example (`createSafeFetch` over `createGuardedDispatcher(undici)`, undici 7.10.0 from `package.json`, no axios). The allow rule table has two more net-guard subjects, the same two clients with `allow = createAllowRules([...])` naming `http://internal.test` and `http://flip.test`, both pinned to `10.0.0.5`; the third-party packages are not run on it (their allow features have other semantics and would each need their own configuration).
+- **Exit code:** 0 when the control reaches the internal server on every vector and both net-guard subjects block every vector with its own `BlockedDestinationError`; 1 when a net-guard subject lets a vector through, or an allow rule row ends differently from its `expect`; 2 when a vector does not work without a guard; 64 when a vector has no known `scope` or `kind`, no subject is marked `netGuard: true`, or the vector id given on the command line does not exist. The last line counts the proxy row separately: net-guard blocks it because neither of its subjects sends the request to the proxy (`guardedAxiosConfig` sets `proxy: false`; an undici `Agent` does not read `HTTP_PROXY`), which is a configuration choice, not the detection of a URL.
 
-Expected output (run of 2026-12-07 on net-guard 0.10.0; the versions are in the tables):
+Expected output (run of 2026-12-08 on net-guard 0.11.0; the versions are in the tables):
 
 ```text
-## SSRF vectors x packages, measured 2026-12-07 on Node.js 24.11.0
+## SSRF vectors x packages, measured 2026-12-08 on Node.js 24.11.0
 
 | Vector | no guard (control) | a string check on the URL | a `lookup` hook in `http.Agent` | `ip` | `private-ip` | `ipaddr.js` | `ssrf-req-filter` | `request-filtering-agent` | **net-guard** (axios) | **net-guard** (safe fetch) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| *version* | axios 1.21.1 | hand-written | hand-written | 2.0.1 | 3.0.2 | 2.5.0 | 1.1.1 | 3.3.1 | 0.10.0 | 0.10.0, undici 7.10.0 |
+| *version* | axios 1.21.1 | hand-written | hand-written | 2.0.1 | 3.0.2 | 2.5.0 | 1.1.1 | 3.3.1 | 0.11.0 | 0.11.0, undici 7.10.0 |
 | `0x7f.1` | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked | blocked |
 | `2130706433` | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked | blocked |
 | `127.1` | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked | blocked |
@@ -62,7 +62,7 @@ Expected output (run of 2026-12-07 on net-guard 0.10.0; the versions are in the 
 
 | Vector | no guard (control) | a string check on the URL | a `lookup` hook in `http.Agent` | **net-guard** (axios) | **net-guard** (safe fetch) |
 |---|---|---|---|---|---|
-| *version* | axios 1.21.1 | hand-written | hand-written | 0.10.0 | 0.10.0, undici 7.10.0 |
+| *version* | axios 1.21.1 | hand-written | hand-written | 0.11.0 | 0.11.0, undici 7.10.0 |
 | `[::ffff:127.0.0.1]` | **reached** | **reached** | **reached** | blocked | blocked |
 | NAT64 `[64:ff9b::7f00:1]` | **reached** | **reached** | **reached** | blocked | blocked |
 | axios reads `HTTP_PROXY` (egress proxy on a public address; target `metadata.attacker.test`, which resolves to 169.254.169.254) | **reached** | **reached** | **reached** | blocked | blocked |
@@ -75,6 +75,19 @@ Expected output (run of 2026-12-07 on net-guard 0.10.0; the versions are in the 
 | proxy (1) | **reached** | **reached** | **reached** | blocked | blocked |
 | *conditions reached* | 2 of 2 | 2 of 2 | 2 of 2 | 0 of 2 | 0 of 2 |
 
+## Allow rules (net-guard only): what the rules `http://internal.test` and `http://flip.test` -> 10.0.0.5 admit
+
+| Vector | expected | **net-guard** (axios, allow rule) | **net-guard** (safe fetch, allow rule) |
+|---|---|---|---|
+| *version* | | 0.11.0 | 0.11.0, undici 7.10.0 |
+| the allowed origin `http://internal.test/` (resolves to 10.0.0.5) | reached | **reached** | **reached** |
+| another name of the allowed address (`alias.test` -> 10.0.0.5, no rule names it) | blocked | blocked | blocked |
+| the allowed name re-pointed at 169.254.169.254 (`flip.test`, rule pinned to 10.0.0.5) | blocked | blocked | blocked |
+| the allowed name on another port (`:8080`) | blocked | blocked | blocked |
+| the allowed name over https (the rule names http) | blocked | blocked | blocked |
+| a public page redirecting to the allowed origin (documented: rules belong on the application's own client) | reached | **reached** | **reached** |
+| the allowed origin redirecting to `http://169.254.169.254/` | blocked | blocked | blocked |
+
 How each subject is used:
 - no guard (control): `axios.get(url)`
 - a string check on the URL: `PRIVATE_HOST.test(new URL(url).hostname)` (a regex of private prefixes), then `axios.get(url)`
@@ -86,6 +99,8 @@ How each subject is used:
 - `request-filtering-agent`: `axios.get(url, { httpAgent: new RequestFilteringHttpAgent(), httpsAgent: new RequestFilteringHttpsAgent() })`
 - **net-guard** (axios): `axios.create(guardedAxiosConfig()).get(url)`
 - **net-guard** (safe fetch): `createSafeFetch({ dispatcher: createGuardedDispatcher(undici), fetch: undici.fetch })(url)` (the README example, no axios)
+- **net-guard** (axios, allow rule): `axios.create(guardedAxiosConfig({ allow })).get(url)`, `allow = createAllowRules([{ origin: 'http://internal.test', addresses: ['10.0.0.5'], label: 'lab' }, { origin: 'http://flip.test', addresses: ['10.0.0.5'], label: 'lab-flip' }])`
+- **net-guard** (safe fetch, allow rule): `createSafeFetch({ dispatcher: createGuardedDispatcher(undici, { allow }), fetch: undici.fetch })(url)`, the same `allow`
 
 Details (what each attempt ended with):
 - hex-short / none: reached: HTTP 200 from 127.0.0.1
@@ -183,6 +198,20 @@ Details (what each attempt ended with):
 - http-proxy / lookup-hook: reached: HTTP 200 from 169.254.169.254
 - http-proxy / net-guard: blocked: ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "metadata.attacker.test" is blocked: name "metadata.attacker.test" resolves to the non-public address 169.254.169.254
 - http-proxy / net-guard-fetch: blocked: fetch failed <- ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "metadata.attacker.test" is blocked: name "metadata.attacker.test" resolves to the non-public address 169.254.169.254
+- allow-name / net-guard-allow: reached: HTTP 200 from 10.0.0.5
+- allow-name / net-guard-fetch-allow: reached: HTTP 200 from 10.0.0.5
+- allow-alias / net-guard-allow: blocked: ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "alias.test" is blocked: name "alias.test" resolves to the non-public address 10.0.0.5
+- allow-alias / net-guard-fetch-allow: blocked: fetch failed <- ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "alias.test" is blocked: name "alias.test" resolves to the non-public address 10.0.0.5
+- allow-rebind / net-guard-allow: blocked: ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "flip.test" is blocked: name "flip.test" resolves to 169.254.169.254, outside the addresses of allow rule "lab-flip"
+- allow-rebind / net-guard-fetch-allow: blocked: fetch failed <- ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "flip.test" is blocked: name "flip.test" resolves to 169.254.169.254, outside the addresses of allow rule "lab-flip"
+- allow-port / net-guard-allow: blocked: ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "internal.test" is blocked: port 8080 is outside the allowed ones (80, 443): the allowedPorts setting; allow rule "lab" names another scheme or port
+- allow-port / net-guard-fetch-allow: blocked: ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "internal.test" is blocked: port 8080 is outside the allowed ones (80, 443): the allowedPorts setting; allow rule "lab" names another scheme or port
+- allow-scheme / net-guard-allow: blocked: ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "internal.test" is blocked: name "internal.test" resolves to the non-public address 10.0.0.5; allow rule "lab" names another scheme or port
+- allow-scheme / net-guard-fetch-allow: blocked: fetch failed <- ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "internal.test" is blocked: name "internal.test" resolves to the non-public address 10.0.0.5; allow rule "lab" names another scheme or port
+- allow-redirect-in / net-guard-allow: reached: HTTP 200 from 10.0.0.5
+- allow-redirect-in / net-guard-fetch-allow: reached: HTTP 200 from 10.0.0.5
+- allow-redirect-out / net-guard-allow: blocked: ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "169.254.169.254" is blocked: address 169.254.169.254 is not public
+- allow-redirect-out / net-guard-fetch-allow: blocked: ERR_NET_GUARD_BLOCKED_DESTINATION: connection to "169.254.169.254" is blocked: address 169.254.169.254 is not public
 
-OK: without a guard all 11 vectors reach an internal server; the 2 net-guard subjects (net-guard, net-guard-fetch) block all 10 URL vectors, and the proxy row because neither sends the request to the proxy (guardedAxiosConfig sets proxy: false; an undici Agent does not read HTTP_PROXY): a configuration choice.
+OK: without a guard all 11 vectors reach an internal server; the 2 net-guard subjects (net-guard, net-guard-fetch) block all 10 URL vectors, and the proxy row because neither sends the request to the proxy (guardedAxiosConfig sets proxy: false; an undici Agent does not read HTTP_PROXY): a configuration choice. Allow rules: all 7 rows match their expected outcome for 2 subjects.
 ```

@@ -46,11 +46,26 @@ export function createGuardedConnect<C extends (options: never, callback: never)
       );
     }
   }
-  // A typo in the policy is an exception at creation, not on a request.
-  const guard = createConnectionGuard(guardOptions);
-  // The boundary with the structural undici types: the settings and the connector are its shapes,
+  // A typo in the policy or in the allow rules is an exception at creation, not on a request.
+  const guard = createConnectionGuard(
+    guardOptions,
+    proxy === undefined ? 'undici' : 'proxy-tunnel',
+    'createGuardedConnect',
+  );
+  // undici reads `lookup` only from the settings `buildConnector` was built with (the per-call
+  // options carry hostname, protocol, port, servername…, never a lookup). So there is one base
+  // connector per lookup an admission can return: the policy one and one per allow rule. The
+  // boundary with the structural undici types: the settings and the connector are its shapes,
   // the package has no dependency on undici.
-  const base = buildConnector({ ...connect, lookup: guard.lookup } as never) as unknown as UndiciConnector;
+  const connectors = new Map(
+    [guard.lookups.guarded, ...guard.lookups.rules].map((lookup) => [
+      lookup,
+      buildConnector({
+        ...connect,
+        lookup,
+      } as never) as unknown as UndiciConnector,
+    ]),
+  );
   const proxyUrl = proxy === undefined ? null : compileProxyUrl(proxy);
   const tunnelTimeoutMs = requireInteger(
     'proxyConnectTimeoutMs',
@@ -61,10 +76,21 @@ export function createGuardedConnect<C extends (options: never, callback: never)
   const guarded: UndiciConnector = (connectOptions, callback) => {
     const https = connectOptions.protocol === 'https:';
     const defaultPort = https ? DEFAULT_PORT.https : DEFAULT_PORT.http;
-    const error = guard.refuse(connectOptions.hostname, connectOptions.port, defaultPort);
-    if (error !== null) {
+    const admission = guard.admit(
+      https ? 'https:' : 'http:',
+      connectOptions.hostname,
+      connectOptions.port,
+      defaultPort,
+    );
+    // A lookup without its connector cannot happen; if it did, refuse rather than connect unchecked.
+    const base = admission.error === null ? connectors.get(admission.lookup) : undefined;
+    if (admission.error !== null || base === undefined) {
       // Asynchronously, like a socket rejection: the caller does not expect the callback before the return.
-      process.nextTick(callback, error, null);
+      process.nextTick(
+        callback,
+        admission.error ?? new Error('createGuardedConnect: no connector for the admitted lookup'),
+        null,
+      );
       return null;
     }
     if (proxyUrl === null) {
@@ -72,7 +98,7 @@ export function createGuardedConnect<C extends (options: never, callback: never)
     }
     const port = Number(connectOptions.port) || defaultPort;
     connectViaProxy(
-      guard,
+      admission.lookup,
       proxyUrl,
       connectOptions.hostname,
       port,

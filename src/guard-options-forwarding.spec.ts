@@ -4,9 +4,11 @@ import { Agent as HttpsAgent } from 'node:https';
 import { BlockedDestinationError } from './blocked-destination.error';
 import type { ConnectionGuardOptions } from './connection-guard-options';
 import { GUARD_OPTION_KEYS } from './constants/guard-option-keys.constant';
+import { createAllowRules } from './create-allow-rules';
 import { createGuardedHttpAgent, createGuardedHttpsAgent } from './guarded-agent';
 import { createGuardedConnect } from './guarded-connect';
 import type { LookupCallback, ResolveAllAddresses } from './guarded-lookup';
+import type { AllowedEvent } from './types/allowed-event.type';
 import type { BlockedEvent } from './types/blocked-event.type';
 
 /**
@@ -71,6 +73,12 @@ const viaConnector = (options: ConnectionGuardOptions): Created => {
   };
 };
 
+/** One literal rule per scheme: the agents connect as http: or https:, the connector here as http:. */
+const BILLING = [
+  { origin: 'http://10.0.0.5:8080', label: 'billing' },
+  { origin: 'https://10.0.0.5:8080', label: 'billing-tls' },
+];
+
 const CLIENTS: ReadonlyArray<readonly [string, (options: ConnectionGuardOptions) => Created]> = [
   ['http.Agent', viaAgent(createGuardedHttpAgent, HttpAgent)],
   ['https.Agent', viaAgent(createGuardedHttpsAgent, HttpsAgent)],
@@ -97,7 +105,7 @@ describe.each(CLIENTS)('%s: guard options reach the check', (_name, create) => {
   });
 
   it('the list of guard keys did not degenerate', () => {
-    expect(GUARD_OPTION_KEYS.length).toBe(8);
+    expect(GUARD_OPTION_KEYS.length).toBe(10);
   });
 
   it('extraBlockedSubnets', async () => {
@@ -137,7 +145,35 @@ describe.each(CLIENTS)('%s: guard options reach the check', (_name, create) => {
         target: '169.254.169.254',
         reason: 'address 169.254.169.254 is not public',
         address: '169.254.169.254',
+        rule: undefined,
       },
+    ]);
+  });
+
+  it('allow: an allowed literal origin connects, without the option it is refused', async () => {
+    const allow = createAllowRules(BILLING);
+    expect(blocked(await create({ allow }).connect('10.0.0.5', 8080))).toBe('connected');
+    expect(blocked(await create({}).connect('10.0.0.5', 8080))).toBe('blocked:host');
+  });
+
+  it('allow: a name rule hands its own lookup to the connection', async () => {
+    const resolve: ResolveAllAddresses = (_hostname, _options, callback) =>
+      callback(null, [{ address: '10.20.0.7', family: 4 }]);
+    const allow = createAllowRules([
+      { origin: 'http://models.internal', addresses: ['10.20.0.7'] },
+      { origin: 'https://models.internal:80', addresses: ['10.20.0.7'] },
+    ]);
+    const created = create({ allow, resolve });
+    expect(blocked(await created.connect('models.internal', 80))).toBe('connected');
+    expect(await lookupVia(created, 'models.internal')).toBeNull();
+  });
+
+  it('onAllowedByRule', async () => {
+    const events: AllowedEvent[] = [];
+    const allow = createAllowRules(BILLING);
+    await create({ allow, onAllowedByRule: (event) => events.push(event) }).connect('10.0.0.5', 8080);
+    expect(events.map((event) => [event.rule.slice(0, 7), event.address, event.port])).toEqual([
+      ['billing', '10.0.0.5', 8080],
     ]);
   });
 
@@ -176,6 +212,8 @@ describe.each(CLIENTS)('%s: guard options reach the check', (_name, create) => {
       extraBlockedSubnets: ['198.51.100.0/24'],
       onBlocked: () => undefined,
       allowedPorts: 'any',
+      allow: createAllowRules([]),
+      onAllowedByRule: () => undefined,
     });
     await created.connect('93.184.216.34', 80);
     const seen = created.options() as Record<string, unknown>;

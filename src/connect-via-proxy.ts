@@ -2,14 +2,15 @@ import type { LookupAddress } from 'node:dns';
 import { isIP, type Socket } from 'node:net';
 
 import { IP_ADDRESS_SYNTAX } from './constants/ip-address-syntax.constant';
+import type { GuardedLookupFunction } from './guarded-lookup';
 import { openProxyTunnel } from './open-proxy-tunnel';
-import type { ConnectionGuard } from './types/connection-guard.type';
 
 /**
  * Connection to the target through a proxy: the name is resolved by the GUARDED lookup (all
  * addresses checked), the proxy receives `CONNECT` to the checked literal: it does not
  * resolve the name itself, and nothing can swap the DNS answer between the check and the connection.
- * The caller checks the host and the port before (`guard.refuse`).
+ * The caller admits the host and the port before (`guard.admit`) and passes the admission's lookup:
+ * the policy one, or the one bound to the allow rule that named the tunnel target.
  *
  * Addresses are tried in the order of the DNS answer: if the proxy REFUSED a tunnel to an address
  * (502 on IPv6 the proxy does not have, 403 by its policy), the next address
@@ -17,7 +18,7 @@ import type { ConnectionGuard } from './types/connection-guard.type';
  * the target address is not the problem, and iterating would only multiply the wait.
  */
 export function connectViaProxy(
-  guard: ConnectionGuard,
+  lookup: GuardedLookupFunction,
   proxy: URL,
   host: string,
   port: number,
@@ -29,7 +30,7 @@ export function connectViaProxy(
     openProxyTunnel(proxy, literal, port, timeoutMs, callback);
     return;
   }
-  guard.lookup(host, { all: true }, (error, addresses) => {
+  lookup(host, { all: true }, (error, addresses) => {
     const candidates = (addresses ?? []) as LookupAddress[];
     if (error !== null || candidates.length === 0) {
       callback(error ?? new Error(`name "${host}" did not resolve`), null);

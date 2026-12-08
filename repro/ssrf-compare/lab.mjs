@@ -24,7 +24,15 @@ export const NAMES = {
   // A name the attacker points at the metadata address: the target of the proxy vector, so that the
   // row is about the proxy and not about a literal that a string check would refuse anyway.
   metadata: 'metadata.attacker.test',
+  // The allow rule table (net-guard only): the name a rule admits, another name of the same address,
+  // and the allowed name re-pointed at the metadata address.
+  allowed: 'internal.test',
+  alias: 'alias.test',
+  allowedRebind: 'flip.test',
 };
+
+/** The port of the second listener on the private address: a rule names port 80 only. */
+export const PRIVATE_OTHER_PORT = 8080;
 
 const EXPECTED_LOOPBACK_ADDRESSES = [
   '127.0.0.1',
@@ -83,7 +91,7 @@ function forward(req, res) {
 
 /** Starts the HTTP server (pages, internal services, the egress proxy) and the DNS server. */
 export async function startLab() {
-  /** Every request an INTERNAL address received: the proof that a vector reached it. */
+  /** Every request an INTERNAL address received (address, port, path): the proof that a vector reached it. */
   const hits = [];
 
   // One dual-stack listener on port 80 answers on every lab address; the handler tells them apart
@@ -97,6 +105,11 @@ export async function startLab() {
         forward(req, res);
         return;
       }
+      if (req.url?.startsWith('/to-allowed')) {
+        res.writeHead(302, { location: `http://${NAMES.allowed}/` });
+        res.end();
+        return;
+      }
       if (req.url?.startsWith('/redirect')) {
         res.writeHead(302, {
           location: `http://${METADATA_ADDRESS}/latest/meta-data/iam/security-credentials/`,
@@ -108,17 +121,31 @@ export async function startLab() {
       res.end('a public page\n');
       return;
     }
-    hits.push({ local, path: req.url });
+    hits.push({ local, port: req.socket.localPort, path: req.url });
+    if (req.url?.startsWith('/to-metadata')) {
+      res.writeHead(302, { location: `http://${METADATA_ADDRESS}/latest/meta-data/` });
+      res.end();
+      return;
+    }
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.end(`INTERNAL ${local} ${req.url}\n`);
   });
   await new Promise((resolve) => web.listen({ port: 80, host: '::', ipv6Only: false }, resolve));
+  // A second port on the private address, so the row "the allowed name on another port" is refused
+  // by the guard and not by "connection refused".
+  const otherPort = createServer(web.listeners('request')[0]);
+  await new Promise((resolve) =>
+    otherPort.listen({ port: PRIVATE_OTHER_PORT, host: PRIVATE_ADDRESS }, resolve),
+  );
 
   const baseRecords = {
     [NAMES.loopbackName]: ['127.0.0.1'],
     [NAMES.attacker]: [PUBLIC_ADDRESS],
     [NAMES.rebinding]: [PUBLIC_ADDRESS],
     [NAMES.metadata]: [METADATA_ADDRESS],
+    [NAMES.allowed]: [PRIVATE_ADDRESS],
+    [NAMES.alias]: [PRIVATE_ADDRESS],
+    [NAMES.allowedRebind]: [PRIVATE_ADDRESS],
   };
   // getaddrinfo (dns.lookup) and c-ares (dns.Resolver) both read /etc/resolv.conf, which
   // entrypoint.sh points at 127.0.0.1: this server answers every name query in the container.
@@ -127,15 +154,20 @@ export async function startLab() {
   return {
     hits,
     /** DNS rebinding: the name answers `addresses` from now on (TTL 0, nothing is cached). */
-    rebind(addresses) {
-      dns.answer({ ...baseRecords, [NAMES.rebinding]: addresses });
+    rebind(addresses, name = NAMES.rebinding) {
+      dns.answer({ ...baseRecords, [name]: addresses });
     },
     resetDns() {
       dns.answer(baseRecords);
     },
     async close() {
       web.closeAllConnections();
-      await Promise.all([new Promise((resolve) => web.close(resolve)), dns.close()]);
+      otherPort.closeAllConnections();
+      await Promise.all([
+        new Promise((resolve) => web.close(resolve)),
+        new Promise((resolve) => otherPort.close(resolve)),
+        dns.close(),
+      ]);
     },
   };
 }

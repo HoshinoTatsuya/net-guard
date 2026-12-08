@@ -35,16 +35,19 @@ const NET_DEFAULT_HOST = 'localhost';
  */
 function guardedConnect(
   guard: ConnectionGuard,
+  scheme: 'http:' | 'https:',
   defaultPort: number,
   options: ClientRequestArgs,
   callback: ConnectCallback | undefined,
   connect: Connect,
 ): Duplex {
-  const error = options.path
-    ? guard.refuseSocketPath(options.path)
-    : guard.refuse(options.host || NET_DEFAULT_HOST, options.port, defaultPort);
+  const admission = options.path
+    ? { error: guard.refuseSocketPath(options.path) }
+    : guard.admit(scheme, options.host || NET_DEFAULT_HOST, options.port, defaultPort);
+  const { error } = admission;
   if (error === null) {
-    return connect({ ...options, lookup: guard.lookup }, callback);
+    // The admission's lookup: the policy one, or the one bound to the allow rule that named the origin.
+    return connect({ ...options, lookup: admission.lookup }, callback);
   }
   if (callback === undefined) {
     throw error;
@@ -68,9 +71,13 @@ function splitOptions<T extends HttpAgentOptions>(
   refuseNodeProxyOptions(factory, options);
   const { guard: guardOptions, rest } = splitGuardOptions(options);
   // A typo in the settings is an exception when the agent is created.
-  const guard = createConnectionGuard(guardOptions);
-  // A `lookup` from the settings (if it came around the types) is replaced with the guarded one.
-  return { guard, agent: { ...rest, lookup: guard.lookup } as unknown as T };
+  const guard = createConnectionGuard(guardOptions, 'agent', factory);
+  // A `lookup` from the settings (if it came around the types) is replaced with the guarded one;
+  // `createConnection` passes the admission's lookup to every connection anyway.
+  return {
+    guard,
+    agent: { ...rest, lookup: guard.lookups.guarded } as unknown as T,
+  };
 }
 
 class GuardedHttpAgent extends HttpAgent {
@@ -83,7 +90,7 @@ class GuardedHttpAgent extends HttpAgent {
   }
 
   override createConnection(options: ClientRequestArgs, callback?: ConnectCallback): Duplex {
-    return guardedConnect(this.#guard, DEFAULT_PORT.http, options, callback, (guarded, done) =>
+    return guardedConnect(this.#guard, 'http:', DEFAULT_PORT.http, options, callback, (guarded, done) =>
       super.createConnection(guarded, done),
     );
   }
@@ -99,7 +106,7 @@ class GuardedHttpsAgent extends HttpsAgent {
   }
 
   override createConnection(options: ClientRequestArgs, callback?: ConnectCallback): Duplex {
-    return guardedConnect(this.#guard, DEFAULT_PORT.https, options, callback, (guarded, done) =>
+    return guardedConnect(this.#guard, 'https:', DEFAULT_PORT.https, options, callback, (guarded, done) =>
       super.createConnection(guarded, done),
     );
   }
@@ -148,5 +155,8 @@ export function createGuardedAgents(options: GuardedAgentOptions<HttpsAgentOptio
   readonly http: HttpAgent;
   readonly https: HttpsAgent;
 } {
-  return { http: createGuardedHttpAgent(options), https: createGuardedHttpsAgent(options) };
+  return {
+    http: createGuardedHttpAgent(options),
+    https: createGuardedHttpsAgent(options),
+  };
 }

@@ -1,7 +1,7 @@
 {
   "src/classify-host.ts": {
-    "count": 5,
-    "reason": "TRAILING_DOTS and canonicalIpv6 are parsing steps inside classifyHost; HostClassification is its answer; hostPortMode turns the allowPort option into the mode by which classifyHost judges the port"
+    "count": 3,
+    "reason": "HostClassification is the answer of classifyHost; hostPortMode turns the allowPort option into the mode by which classifyHost judges the port"
   },
   "src/compile-policy.ts": {
     "count": 8,
@@ -16,8 +16,8 @@
     "reason": "the factories of guarded http/https agents and agent pairs share guardedConnect, splitOptions and the Agent subclasses; the classes are not exported, only the factories are public"
   },
   "src/guarded-lookup.ts": {
-    "count": 8,
-    "reason": "createGuardedLookup, its types (callback, function, options) and guardedLookup, the instance with the built-in policy; fail and answer build the answer in the dns.lookup shape: the contract of a single lookup function"
+    "count": 5,
+    "reason": "createGuardedLookup, its types (callback, function, options) and guardedLookup, the instance with the built-in policy: the contract of a single lookup function"
   },
   "src/is-blocked-ip.ts": {
     "count": 3,

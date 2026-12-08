@@ -1,3 +1,4 @@
+import { ALLOW_RULES_BRAND } from './constants/allow-rules-brand.constant';
 import { createGuardedConnect } from './guarded-connect';
 import type { GuardedDispatcherOptions } from './types/guarded-dispatcher-options.type';
 import type { UndiciModule } from './types/undici-module.type';
@@ -27,5 +28,16 @@ export function createGuardedDispatcher<D>(
       'createGuardedDispatcher: agent.connect: the connector is guarded, a custom one is set through options.connect',
     );
   }
-  return new undici.Agent({ ...agent, connect: createGuardedConnect(undici.buildConnector, guard) });
+  const dispatcher = new undici.Agent({
+    ...agent,
+    connect: createGuardedConnect(undici.buildConnector, guard),
+  });
+  if (guard.allow !== undefined && typeof dispatcher === 'object' && dispatcher !== null) {
+    // For createSafeFetch: its URL check must admit exactly what this connector admits.
+    Object.defineProperty(dispatcher, ALLOW_RULES_BRAND, {
+      value: guard.allow,
+      enumerable: false,
+    });
+  }
+  return dispatcher;
 }

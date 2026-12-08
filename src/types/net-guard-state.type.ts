@@ -4,6 +4,11 @@ import type { BlockStage } from './block-stage.type';
 export interface NetGuardState {
   /** Guard rejections by step. */
   readonly blocked: Map<BlockStage, number>;
+  /**
+   * Connections admitted by allow rules, by rule label. Optional: the state could have been
+   * created by a package copy older than 0.11.0; the first use adds it.
+   */
+  allowed?: Map<string, number>;
   /** System lookups (`getaddrinfo`) currently in the libuv pool, until the REAL answer, not until the timeout. */
   systemInFlight: number;
   /** System lookups refused beyond the ceiling (the wait queue is full). */

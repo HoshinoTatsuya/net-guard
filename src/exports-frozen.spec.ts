@@ -32,6 +32,23 @@ describe('exported values are frozen', () => {
     expect(objects.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('an AllowRules object, its labels and its hidden source are frozen', () => {
+    const rules = entry0.createAllowRules([
+      { origin: 'http://a.internal', addresses: ['10.0.0.1'], label: 'a' },
+      { origin: 'http://10.0.0.5' },
+    ]);
+    const source = (rules as unknown as Record<symbol, unknown>)[
+      Symbol.for('@hoshinotatsuya/net-guard/allow-rules')
+    ] as Array<{ addresses?: string[] }>;
+    expect([
+      unfrozen(rules, 'rules', new Set()),
+      Object.isFrozen(source),
+      source.every(
+        (rule) => Object.isFrozen(rule) && (rule.addresses === undefined || Object.isFrozen(rule.addresses)),
+      ),
+    ]).toEqual([[], true, true]);
+  });
+
   it('deepFreeze: nested objects and arrays; a regex with g, Set and Map are rejected', () => {
     const value = { list: ['a', { deep: [1] }], nested: { flag: true } };
     deepFreeze(value);

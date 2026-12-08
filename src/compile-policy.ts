@@ -23,6 +23,8 @@ export interface CompiledPolicy {
   readonly nat64: ReadonlyArray<readonly [Uint8Array, number]>;
   /** Global unicast: IPv6 outside it is not public. */
   readonly globalUnicast: readonly [Uint8Array, number];
+  /** The subnets from the settings alone (they are in `ipv4`/`ipv6` too): an allow rule must not overlap them. */
+  readonly extraSubnets: ReadonlyArray<readonly [Uint8Array, number]>;
 }
 
 /** The NAT64 prefix length at which the IPv4 is the last four bytes (RFC 6052). */
@@ -42,6 +44,7 @@ const BUILT_IN: CompiledPolicy = Object.freeze({
   extraNameSuffixes: Object.freeze([]),
   nat64: Object.freeze([IPV6_EMBEDDED_IPV4.nat64]),
   globalUnicast: parseSubnet(GLOBAL_UNICAST_IPV6, parseIpv6),
+  extraSubnets: Object.freeze([]),
 });
 
 /** An NSP from the settings: exactly `/96`, otherwise an exception: with another length the IPv4 is not at the end of the address. */
@@ -81,13 +84,12 @@ export function compilePolicy(policy: NetGuardPolicy | undefined): CompiledPolic
   }
   const ipv4 = [...BUILT_IN.ipv4];
   const ipv6 = [...BUILT_IN.ipv6];
+  const extraSubnets: Array<readonly [Uint8Array, number]> = [];
   for (const raw of subnets) {
     const subnet = raw.trim();
-    if (subnet.includes(':')) {
-      ipv6.push(parseSubnet(subnet, parseIpv6));
-    } else {
-      ipv4.push(parseSubnet(subnet, parseIpv4));
-    }
+    const parsed = subnet.includes(':') ? parseSubnet(subnet, parseIpv6) : parseSubnet(subnet, parseIpv4);
+    (subnet.includes(':') ? ipv6 : ipv4).push(parsed);
+    extraSubnets.push(parsed);
   }
   return {
     ipv4,
@@ -96,5 +98,6 @@ export function compilePolicy(policy: NetGuardPolicy | undefined): CompiledPolic
     extraNameSuffixes: suffixes.map(normalizeSuffix),
     nat64: [...BUILT_IN.nat64, ...nat64.map(parseNat64Prefix)],
     globalUnicast: BUILT_IN.globalUnicast,
+    extraSubnets,
   };
 }

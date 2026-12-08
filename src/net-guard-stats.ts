@@ -7,7 +7,7 @@ import type { NetGuardStats } from './types/net-guard-stats.type';
  * system resolver occupancy. Shared by all copies of the package in the process.
  *
  * ```ts
- * const { blocked, systemLookups } = netGuardStats();
+ * const { blocked, allowed, systemLookups } = netGuardStats();
  * gauge.set(systemLookups.inFlight); // lookups the caller may have already abandoned
  * ```
  */
@@ -15,6 +15,7 @@ export function netGuardStats(): NetGuardStats {
   const state = netGuardState();
   return Object.freeze({
     blocked: Object.freeze(Object.fromEntries(state.blocked)),
+    allowed: Object.freeze(Object.fromEntries(state.allowed ?? [])),
     systemLookups: Object.freeze({
       inFlight: state.systemInFlight,
       limit: systemLookupLimit(),

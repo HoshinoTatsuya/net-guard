@@ -4,6 +4,8 @@
 // (`createSafeFetch` with the guarded undici dispatcher), which uses no axios.
 // `thirdParty: true` marks a package from npm; those run the vectors with scope 'all' (vectors.mjs).
 // `netGuard: true` marks the net-guard subjects: the run fails if one of them lets a vector through.
+// `allowRules: true` marks the two net-guard subjects that carry the lab allow rule; they run only the
+// vectors with scope 'allow' (vectors.mjs), and the others never run those.
 
 import { lookup as dnsLookup, promises as dnsPromises } from 'node:dns';
 import { readFileSync } from 'node:fs';
@@ -27,6 +29,16 @@ const netGuard = require('../../dist/index.js');
 // The README's first-screen example (examples/safe-fetch.ts): the safe fetch over the guarded dispatcher.
 const safeFetch = netGuard.createSafeFetch({
   dispatcher: netGuard.createGuardedDispatcher(undici),
+  fetch: undici.fetch,
+});
+
+// The lab allow rules: the application's own internal services, pinned to their address.
+const allow = netGuard.createAllowRules([
+  { origin: 'http://internal.test', addresses: ['10.0.0.5'], label: 'lab' },
+  { origin: 'http://flip.test', addresses: ['10.0.0.5'], label: 'lab-flip' },
+]);
+const allowSafeFetch = netGuard.createSafeFetch({
+  dispatcher: netGuard.createGuardedDispatcher(undici, { allow }),
   fetch: undici.fetch,
 });
 
@@ -215,6 +227,34 @@ export const SUBJECTS = [
     request: async (url) => {
       const response = await safeFetch(url);
       // Read the body so that the connection is released, as the README example does with `text()`.
+      await response.arrayBuffer();
+      return { status: response.status };
+    },
+    isRefusal: (error) => someInChain(error, (e) => e instanceof netGuard.BlockedDestinationError),
+  },
+  {
+    id: 'net-guard-allow',
+    thirdParty: false,
+    netGuard: true,
+    allowRules: true,
+    title: '**net-guard** (axios, allow rule)',
+    version: require('../../package.json').version,
+    usage:
+      "`axios.create(guardedAxiosConfig({ allow })).get(url)`, `allow = createAllowRules([{ origin: 'http://internal.test', addresses: ['10.0.0.5'], label: 'lab' }, { origin: 'http://flip.test', addresses: ['10.0.0.5'], label: 'lab-flip' }])`",
+    request: (url) => axios.create(netGuard.guardedAxiosConfig({ allow })).get(url),
+    isRefusal: (error) => someInChain(error, (e) => e instanceof netGuard.BlockedDestinationError),
+  },
+  {
+    id: 'net-guard-fetch-allow',
+    thirdParty: false,
+    netGuard: true,
+    allowRules: true,
+    title: '**net-guard** (safe fetch, allow rule)',
+    version: `${require('../../package.json').version}, undici ${versionOf('undici')}`,
+    usage:
+      '`createSafeFetch({ dispatcher: createGuardedDispatcher(undici, { allow }), fetch: undici.fetch })(url)`, the same `allow`',
+    request: async (url) => {
+      const response = await allowSafeFetch(url);
       await response.arrayBuffer();
       return { status: response.status };
     },

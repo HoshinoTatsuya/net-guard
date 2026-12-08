@@ -1,16 +1,6 @@
 import type { LookupAddress, LookupOptions } from 'node:dns';
-import { isIP } from 'node:net';
 
-import { BlockedDestinationError } from './blocked-destination.error';
-import { classifyHost } from './classify-host';
-import { compilePolicy } from './compile-policy';
-import { BLOCK_STAGE } from './constants/block-stage.constant';
-import { HOST_PORT_MODE } from './constants/host-port-mode.constant';
-import { IP_ADDRESS_SYNTAX } from './constants/ip-address-syntax.constant';
-import { isBlockedAddress } from './is-blocked-ip';
-import { lookupTimeoutMs } from './lookup-timeout-ms';
-import { pickResolve } from './pick-resolve';
-import { reportBlocked } from './report-blocked';
+import { createPolicyLookup } from './policy-lookup';
 import type { DnsResolverKind } from './types/dns-resolver-kind.type';
 import type { NetGuardPolicy } from './types/net-guard-policy.type';
 import type { OnBlocked } from './types/on-blocked.type';
@@ -47,24 +37,6 @@ export interface GuardedLookupOptions extends NetGuardPolicy {
   readonly onBlocked?: OnBlocked;
 }
 
-/** Error code of a resolver that did not answer within the ceiling, as in `dns`. */
-const LOOKUP_TIMEOUT_CODE = 'ETIMEOUT';
-
-/** A rejection with one argument, as in `dns.lookup`: there is no address on error. */
-const fail = (callback: LookupCallback, error: NodeJS.ErrnoException): void => {
-  (callback as (err: NodeJS.ErrnoException) => void)(error);
-};
-
-/** The answer in the requested form: an array with `all: true`, otherwise the first address and family. */
-const answer = (callback: LookupCallback, all: boolean, addresses: LookupAddress[]): void => {
-  if (all) {
-    callback(null, addresses);
-    return;
-  }
-  const [first] = addresses;
-  callback(null, first?.address ?? '', first?.family);
-};
-
 /**
  * A `lookup` for an HTTP client that checks exactly the addresses the
  * client WILL CONNECT to: resolves the name into all addresses and refuses if AT LEAST
@@ -94,120 +66,13 @@ const answer = (callback: LookupCallback, all: boolean, addresses: LookupAddress
  * `createGuardedHttp2Connect`.
  */
 export function createGuardedLookup(options: GuardedLookupOptions = {}): GuardedLookupFunction {
-  // A typo in the settings is an exception here, at creation, not on a request.
-  const policy = compilePolicy(options);
-  const resolve = pickResolve(options);
-  const timeoutMs = lookupTimeoutMs(options.lookupTimeoutMs);
-  const { onBlocked } = options;
-
-  const refuse = (callback: LookupCallback, error: BlockedDestinationError): void => {
-    reportBlocked(error, onBlocked);
-    fail(callback, error);
-  };
-
-  return function guardedLookup(
-    hostname: string,
-    optionsOrCallback: LookupOptions | number | LookupCallback,
-    maybeCallback?: LookupCallback,
-  ): void {
-    const callback = typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback;
-    if (typeof callback !== 'function') {
-      throw new TypeError('guardedLookup: a callback is required');
-    }
-    let requested: LookupOptions;
-    if (typeof optionsOrCallback === 'function') {
-      requested = {};
-    } else if (typeof optionsOrCallback === 'number') {
-      requested = { family: optionsOrCallback };
-    } else {
-      requested = optionsOrCallback ?? {};
-    }
-    const all = requested.all === true;
-
-    // A name from `net` carries no port; `[address]:port` here is not a name but a rejection.
-    const classified = classifyHost(hostname, policy, HOST_PORT_MODE.forbid);
-    if (classified.reason !== null) {
-      // Asynchronously, as in dns.lookup: the caller does not expect the callback before the return.
-      process.nextTick(refuse, callback, new BlockedDestinationError(hostname, classified.reason));
-      return;
-    }
-    if (classified.literal) {
-      // The literal is already checked by form; for the resolver (c-ares) it is not a name.
-      const address = classified.hostname.replace(IP_ADDRESS_SYNTAX.brackets, '$1');
-      process.nextTick(answer, callback, all, [{ address, family: isIP(address) }]);
-      return;
-    }
-    const name = classified.hostname;
-
-    let settled = false;
-    let cancel: Exclude<ReturnType<ResolveAllAddresses>, void> | undefined;
-    const timer = setTimeout(() => {
-      settled = true;
-      // A cancellable resolver (c-ares) removes the query; getaddrinfo does not, its thread holds the ceiling.
-      // A cancel may name the real cause (a system lookup that never got a slot): that error, not ETIMEOUT.
-      const cause = cancel?.();
-      fail(
-        callback,
-        cause instanceof Error
-          ? cause
-          : Object.assign(new Error(`resolver did not answer within ${timeoutMs} ms: ${hostname}`), {
-              code: LOOKUP_TIMEOUT_CODE,
-              hostname,
-            }),
-      );
-    }, timeoutMs);
-    // The timer does not hold the process: a late resolver answer is simply discarded.
-    timer.unref();
-
-    const onAnswer = (error: NodeJS.ErrnoException | null, addresses: LookupAddress[]): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      if (error) {
-        fail(callback, error);
-        return;
-      }
-      if (!Array.isArray(addresses) || addresses.length === 0) {
-        refuse(
-          callback,
-          new BlockedDestinationError(
-            hostname,
-            `name "${name}" did not resolve to any address`,
-            undefined,
-            BLOCK_STAGE.emptyAnswer,
-          ),
-        );
-        return;
-      }
-      const blocked = addresses.find(({ address }) => isBlockedAddress(address, policy));
-      if (blocked !== undefined) {
-        refuse(
-          callback,
-          new BlockedDestinationError(
-            hostname,
-            `name "${name}" resolves to the non-public address ${blocked.address}`,
-            blocked.address,
-            BLOCK_STAGE.address,
-          ),
-        );
-        return;
-      }
-      answer(callback, all, addresses);
-    };
-
-    try {
-      cancel = resolve(name, { ...requested, all: true }, onAnswer) ?? undefined;
-    } catch (error) {
-      // A synchronous resolver exception is an error in the callback, exactly one: the timer is cleared.
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        process.nextTick(fail, callback, error as NodeJS.ErrnoException);
-      }
-    }
-  };
+  if ((options as { allow?: unknown }).allow !== undefined) {
+    throw new Error(
+      'createGuardedLookup: allow rules need the scheme and port of the connection, which a bare lookup does not see; ' +
+        'pass allow to the agents (createGuardedAgents), the undici connector or dispatcher, http2 or the proxy agents',
+    );
+  }
+  return createPolicyLookup(options);
 }
 
 /** `createGuardedLookup()` with the built-in policy and the c-ares resolver. */

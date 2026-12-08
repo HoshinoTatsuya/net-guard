@@ -9,8 +9,10 @@
 #     global fetch where it takes the consumer's dispatcher: same or older undici major than the
 #     one bundled with Node) reject the literal
 #     127.0.0.1 and the name localhost with the guard code; an allowed name reaches
-#     the server, a name resolving to an internal address does not. The number of requests at
-#     the server is exactly the number of allowed ones.
+#     the server, a name resolving to an internal address does not. Allow rules with the consumer's
+#     own buildConnector: the rule origin reaches the server (directly and through the safe fetch),
+#     another name of the same address and the allowed name re-pointed elsewhere do not. The number
+#     of requests at the server is exactly the number of allowed ones.
 #
 # Allowed path without going to the network: the consumer's `buildConnector` is wrapped:
 # the guarded lookup is asked first (the guard's verdict), and only an APPROVED
@@ -36,7 +38,7 @@ UNDICI_VERSIONS=(7.10.0 7.30.2 8.0.0 8.12.4)
 TARBALL="$(ls "${WORK}"/hoshinotatsuya-net-guard-*.tgz)"
 
 CONSUMER_TS="import * as undici from 'undici';
-import { createGuardedConnect, createGuardedDispatcher, createSafeFetch } from '@hoshinotatsuya/net-guard';
+import { createAllowRules, createGuardedConnect, createGuardedDispatcher, createSafeFetch } from '@hoshinotatsuya/net-guard';
 
 // skipLibCheck hides errors in the package declarations, and an unresolvable import in them
 // silently becomes any. The assertion below does not compile if an export became any.
@@ -44,18 +46,22 @@ type IsAny<T> = 0 extends 1 & T ? true : false;
 type NotAny<T> = IsAny<T> extends true ? never : true;
 export const typed: [
   NotAny<typeof createGuardedDispatcher>, NotAny<typeof createGuardedConnect>, NotAny<typeof createSafeFetch>,
-] = [true, true, true];
+  NotAny<typeof createAllowRules>,
+] = [true, true, true, true];
 
 export const dispatcher = createGuardedDispatcher(undici, { agent: { keepAliveTimeout: 10_000 } });
 export const agent = new undici.Agent({ connect: createGuardedConnect(undici.buildConnector) });
 export const safeFetch = createSafeFetch({ dispatcher, fetch: undici.fetch });
 // Without fetch: the global fetch, still with a dispatcher from the undici package.
 export const globalSafeFetch = createSafeFetch({ dispatcher });
+// Allow rules: the same object for the dispatcher and, through it, the safe fetch.
+export const allow = createAllowRules([{ origin: 'https://models.internal:8443', addresses: ['10.20.0.0/24'], label: 'models' }]);
+export const allowSafeFetch = createSafeFetch({ dispatcher: createGuardedDispatcher(undici, { allow }), fetch: undici.fetch });
 "
 
 RUNTIME_MJS="import * as undici from 'undici';
 import { createServer } from 'node:http';
-import { createGuardedConnect, createGuardedDispatcher, createSafeFetch } from '@hoshinotatsuya/net-guard';
+import { createAllowRules, createGuardedConnect, createGuardedDispatcher, createSafeFetch } from '@hoshinotatsuya/net-guard';
 
 // Run ceiling: a hung request must become a failure, not hold the matrix.
 setTimeout(() => { console.error('60 s ceiling: the run hung'); process.exit(2); }, 60_000).unref();
@@ -120,6 +126,21 @@ await expectStatus('safeFetch: allowed name', () => safeFetch(url('public.exampl
 await expectBlocked('safeFetch: literal 127.0.0.1', () => safeFetch(url('127.0.0.1')));
 await expectBlocked('safeFetch: name resolving to an internal address', () => safeFetch(url('evil.example')));
 
+// Allow rules with the consumer's own buildConnector (no loopback wrapper): undici reads lookup only from
+// the options a connector was built with, so the rule origin reaching the server proves the per-rule
+// connector works with this undici. Another name of the allowed address and the allowed name re-pointed
+// (a fresh dispatcher: keep-alive would reuse the connection checked before) are refused.
+table['models.internal'] = '127.0.0.1';
+table['alias.example'] = '127.0.0.1';
+const allow = createAllowRules([{ origin: 'http://models.internal:' + port, addresses: ['127.0.0.1'], label: 'models' }]);
+const allowed = createGuardedDispatcher(undici, { allow, resolve, allowedPorts: 'any' });
+await expectStatus('allow: the rule origin', () => undici.fetch(url('models.internal'), { dispatcher: allowed }));
+await expectStatus('allow: safeFetch takes the rules from the dispatcher', () => createSafeFetch({ dispatcher: allowed, fetch: undici.fetch, allowedPorts: 'any' })(url('models.internal')));
+await expectBlocked('allow: another name of the allowed address', () => undici.fetch(url('alias.example'), { dispatcher: allowed }));
+table['models.internal'] = '10.1.2.3';
+const repointed = createGuardedDispatcher(undici, { allow, resolve, allowedPorts: 'any' });
+await expectBlocked('allow: the allowed name re-pointed', () => undici.fetch(url('models.internal'), { dispatcher: repointed }));
+
 // Node's built-in fetch (the undici bundled with Node) with a dispatcher from the consumer's undici.
 // It takes a dispatcher of the same or an older undici major only: Node 24 bundles undici 7 and its
 // fetch refuses an undici 8 Agent with UND_ERR_INVALID_ARG (any Agent, guarded or not; measured on
@@ -135,7 +156,7 @@ const expectCode = async (name, code, run) => {
   catch (error) { results[name] = codeInChain(error); }
   if (results[name] !== code) failures.push(name);
 };
-let expectedRequests = 4;
+let expectedRequests = 6;
 if (Number(process.versions.undici.split('.')[0]) >= Number(undiciVersion.split('.')[0])) {
   await expectBlocked('global fetch: literal 127.0.0.1', () => fetch(url('127.0.0.1'), { dispatcher }));
   await expectStatus('global fetch: allowed name', () => fetch(url('public.example'), { dispatcher: routed }));
@@ -143,7 +164,7 @@ if (Number(process.versions.undici.split('.')[0]) >= Number(undiciVersion.split(
   const globalSafeFetch = createSafeFetch({ dispatcher: routed, allowedPorts: 'any' });
   await expectStatus('safeFetch on the global fetch: allowed name', () => globalSafeFetch(url('public.example')));
   await expectBlocked('safeFetch on the global fetch: literal 127.0.0.1', () => globalSafeFetch(url('127.0.0.1')));
-  expectedRequests = 6;
+  expectedRequests = 8;
 } else {
   await expectCode('global fetch of Node (undici ' + process.versions.undici + '): a plain Agent is refused', 'UND_ERR_INVALID_ARG', () => fetch(url('127.0.0.1'), { dispatcher: control }));
   await expectCode('global fetch of Node (undici ' + process.versions.undici + '): the guarded dispatcher is refused', 'UND_ERR_INVALID_ARG', () => fetch(url('public.example'), { dispatcher: routed }));
@@ -153,7 +174,7 @@ if (Number(process.versions.undici.split('.')[0]) >= Number(undiciVersion.split(
 results['requests at the server'] = requests;
 if (requests !== expectedRequests) failures.push('requests at the server');
 
-for (const closable of [control, dispatcher, routed, connected]) await closable.destroy();
+for (const closable of [control, dispatcher, routed, connected, allowed, repointed]) await closable.destroy();
 server.closeAllConnections();
 server.close();
 console.log(JSON.stringify({ undici: (await import('undici/package.json', { with: { type: 'json' } })).default.version, results, failures }, null, 1));

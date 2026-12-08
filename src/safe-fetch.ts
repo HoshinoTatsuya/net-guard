@@ -1,5 +1,7 @@
+import { allowRulesOf } from './allow-rules-of';
 import { BlockedDestinationError } from './blocked-destination.error';
 import { compileUrlCheck } from './compile-url-check';
+import { ALLOW_RULES_BRAND } from './constants/allow-rules-brand.constant';
 import { NET_GUARD_DEFAULTS } from './constants/net-guard-defaults.constant';
 import { NET_GUARD_ERROR_CODE } from './constants/net-guard-error-code.constant';
 import { NULL_BODY_STATUSES } from './constants/null-body-statuses.constant';
@@ -47,7 +49,16 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
         'the host form, while a name resolving to an internal address and DNS rebinding are closed by the connection connector',
     );
   }
-  const check = compileUrlCheck(options);
+  // The allow rules come from the dispatcher (createGuardedDispatcher records them), so the URL check
+  // and the connector cannot disagree. A foreign dispatcher carries none: allowed origins are then
+  // refused by form, which fails closed.
+  const carried =
+    (typeof options.dispatcher === 'object' || typeof options.dispatcher === 'function') &&
+    options.dispatcher !== null
+      ? (options.dispatcher as { [ALLOW_RULES_BRAND]?: unknown })[ALLOW_RULES_BRAND]
+      : undefined;
+  const rules = allowRulesOf(carried, 'createSafeFetch: the allow rules of the dispatcher');
+  const check = compileUrlCheck(options, rules, 'createSafeFetch');
   const maxRedirects = requireInteger(
     'maxRedirects',
     options.maxRedirects ?? NET_GUARD_DEFAULTS.maxRedirects,
@@ -97,13 +108,25 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
       for (let redirects = 0; ; redirects++) {
         const verdict = check(url);
         if (verdict !== null) {
-          const error = new BlockedDestinationError(verdict.target, verdict.reason, undefined, verdict.stage);
+          const error = new BlockedDestinationError(
+            verdict.target,
+            verdict.reason,
+            undefined,
+            verdict.stage,
+            verdict.rule,
+          );
           reportBlocked(error, onBlocked);
           throw error;
         }
         let response: FetchResponseLike;
         try {
-          response = await fetchImpl(url, { ...init, ...request, redirect: 'manual', signal, dispatcher });
+          response = await fetchImpl(url, {
+            ...init,
+            ...request,
+            redirect: 'manual',
+            signal,
+            dispatcher,
+          });
         } catch (error) {
           throw mapError(error);
         }
@@ -173,7 +196,11 @@ export function createSafeFetch(options: SafeFetchOptions): SafeFetch {
           limitResponseBody(response.body as ReadableStream<Uint8Array>, maxBytes, mapError, () =>
             clearTimeout(timer),
           ),
-          { status: response.status, statusText: response.statusText, headers: response.headers as Headers },
+          {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers as Headers,
+          },
         );
         // The response is rebuilt (for the body ceiling), so the address and the redirect flag are carried over.
         Object.defineProperties(limited, {

@@ -14,4 +14,6 @@ export const GUARD_OPTION_KEYS = [
   'lookupTimeoutMs',
   'onBlocked',
   'allowedPorts',
+  'allow',
+  'onAllowedByRule',
 ] as const satisfies ReadonlyArray<keyof ConnectionGuardOptions>;

@@ -15,7 +15,13 @@ export function reportBlocked(error: BlockedDestinationError, onBlocked: OnBlock
     return;
   }
   try {
-    onBlocked({ stage: error.stage, target: error.hostname, reason: error.reason, address: error.address });
+    onBlocked({
+      stage: error.stage,
+      target: error.hostname,
+      reason: error.reason,
+      address: error.address,
+      rule: error.rule,
+    });
   } catch (hookError) {
     process.emitWarning(
       `net-guard: the onBlocked hook threw an exception (the rejection stands): ${hookError instanceof Error ? hookError.message : valueText(hookError)}`,

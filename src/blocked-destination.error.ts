@@ -16,13 +16,25 @@ export class BlockedDestinationError extends Error {
   readonly address: string | undefined;
   /** Rejection step. */
   readonly stage: BlockStage;
+  /**
+   * The allow rule involved, by label: the rule whose addresses the answer fell outside (`rule-address`),
+   * or a rule naming the same host with another scheme or port (a near miss). Undefined otherwise.
+   */
+  readonly rule: string | undefined;
 
-  constructor(hostname: string, reason: string, address?: string, stage: BlockStage = BLOCK_STAGE.host) {
+  constructor(
+    hostname: string,
+    reason: string,
+    address?: string,
+    stage: BlockStage = BLOCK_STAGE.host,
+    rule?: string,
+  ) {
     super(`connection to "${hostname}" is blocked: ${reason}`);
     this.name = 'BlockedDestinationError';
     this.hostname = hostname;
     this.reason = reason;
     this.address = address;
     this.stage = stage;
+    this.rule = rule;
   }
 }

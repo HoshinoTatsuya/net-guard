@@ -35,17 +35,19 @@ export type { GuardedHttp2Connect } from './types/guarded-http2-connect.type';
  * the same holds for `Host` in HTTP/1.1.
  */
 export function createGuardedHttp2Connect(options: ConnectionGuardOptions = {}): GuardedHttp2Connect {
-  const guard = createConnectionGuard(options);
+  const guard = createConnectionGuard(options, 'http2', 'createGuardedHttp2Connect');
   return (authority, sessionOptions = {}, listener) => {
     const url = authority instanceof URL ? authority : new URL(authority);
     const https = url.protocol === 'https:';
     const defaultPort = https ? DEFAULT_PORT.https : DEFAULT_PORT.http;
     // Host form, literal and port are known before the session: the rejection is an exception here.
     // A stub socket with an error does not work: the http2 session manages to emit 'connect'.
-    const refused = guard.refuse(url.hostname, url.port, defaultPort);
-    if (refused !== null) {
-      throw refused;
+    const admission = guard.admit(url.protocol, url.hostname, url.port, defaultPort);
+    if (admission.error !== null) {
+      throw admission.error;
     }
+    // The policy lookup, or the one bound to the allow rule that named the origin.
+    const { lookup } = admission;
     const host = url.hostname.replace(IP_ADDRESS_SYNTAX.brackets, '$1');
     const port = Number(url.port) || defaultPort;
     return http2Connect(
@@ -62,9 +64,9 @@ export function createGuardedHttp2Connect(options: ConnectionGuardOptions = {}):
                 // SNI is only a name; an address literal has none.
                 ...(isIP(host) === 0 ? { servername: host } : {}),
                 ALPNProtocols: ['h2'],
-                lookup: guard.lookup,
+                lookup,
               })
-            : netConnect({ host, port, lookup: guard.lookup }),
+            : netConnect({ host, port, lookup }),
       },
       listener,
     );

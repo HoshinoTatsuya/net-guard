@@ -1,5 +1,7 @@
 import { isIP } from 'node:net';
 
+import { allowRulesOf } from './allow-rules-of';
+import { assertRulesFitPolicy } from './assert-rules-fit-policy';
 import { BlockedDestinationError } from './blocked-destination.error';
 import { classifyHost } from './classify-host';
 import { compileAllowedPorts } from './compile-allowed-ports';
@@ -8,45 +10,110 @@ import type { ConnectionGuardOptions } from './connection-guard-options';
 import { BLOCK_STAGE } from './constants/block-stage.constant';
 import { HOST_PORT_MODE } from './constants/host-port-mode.constant';
 import { IP_ADDRESS_SYNTAX } from './constants/ip-address-syntax.constant';
-import { createGuardedLookup } from './guarded-lookup';
+import { findAllowRule } from './find-allow-rule';
+import { lookupTimeoutMs } from './lookup-timeout-ms';
+import { nearMissRule } from './near-miss-rule';
+import { pickResolve } from './pick-resolve';
+import { createPolicyLookup } from './policy-lookup';
+import { reportAllowed } from './report-allowed';
 import { reportBlocked } from './report-blocked';
+import { createRuleLookup } from './rule-lookup';
+import type { AllowedEvent } from './types/allowed-event.type';
+import type { BlockStage } from './types/block-stage.type';
 import type { ConnectionGuard } from './types/connection-guard.type';
 import { valueText } from './value-text';
 
-/** Build the check; a typo in the settings is an exception here, not on a request. */
-export function createConnectionGuard(options: ConnectionGuardOptions = {}): ConnectionGuard {
+/**
+ * Build the check; a typo in the settings or in the allow rules, or a rule the settings also
+ * forbid, is an exception here, not on a request. `via` names the client in allow events.
+ */
+export function createConnectionGuard(
+  options: ConnectionGuardOptions,
+  via: AllowedEvent['via'],
+  where: string,
+): ConnectionGuard {
   const policy = compilePolicy(options);
   const ports = compileAllowedPorts(options.allowedPorts);
-  const lookup = createGuardedLookup(options);
-  const { onBlocked } = options;
-  const reported = (error: BlockedDestinationError): BlockedDestinationError => {
+  const rules = allowRulesOf(options.allow, where);
+  if (rules !== null) {
+    assertRulesFitPolicy(rules, policy, where);
+  }
+  const { onBlocked, onAllowedByRule } = options;
+  const guarded = createPolicyLookup(options, (host) => nearMissRule(rules, host));
+  const deps = {
+    resolve: pickResolve(options),
+    timeoutMs: lookupTimeoutMs(options.lookupTimeoutMs),
+    onBlocked,
+    onAllowedByRule,
+    nat64: policy.nat64,
+    via,
+  };
+  const ruleLookups = new Map((rules?.rules ?? []).map((rule) => [rule, createRuleLookup(rule, deps)]));
+  const reported = (error: BlockedDestinationError): { error: BlockedDestinationError } => {
     reportBlocked(error, onBlocked);
-    return error;
+    return { error };
+  };
+  /** A refusal of a host some rule names with another scheme or port carries that rule. */
+  const refusal = (
+    host: string,
+    reason: string,
+    address: string | undefined,
+    stage: BlockStage = BLOCK_STAGE.host,
+  ): { error: BlockedDestinationError } => {
+    const near = nearMissRule(rules, host);
+    return near === undefined
+      ? reported(new BlockedDestinationError(host, reason, address, stage))
+      : reported(
+          new BlockedDestinationError(
+            host,
+            `${reason}; allow rule "${near.label}" names another scheme or port`,
+            address,
+            stage,
+            near.label,
+          ),
+        );
   };
   return {
-    lookup,
-    refuse(host, port, defaultPort) {
+    lookups: Object.freeze({
+      guarded,
+      rules: Object.freeze([...ruleLookups.values()]),
+    }),
+    admit(scheme, host, port, defaultPort) {
+      const number = port === undefined || port === null || port === '' ? defaultPort : Number(port);
+      const rule = findAllowRule(rules?.byKey, scheme, host, port, defaultPort);
+      const ruleLookup = rule === undefined ? undefined : ruleLookups.get(rule);
+      if (rule !== undefined && ruleLookup !== undefined) {
+        if (rule.literal !== null) {
+          // A literal connects without DNS: the admission is the connection's only check.
+          reportAllowed(
+            {
+              rule: rule.label,
+              scheme: rule.scheme,
+              target: rule.host,
+              port: rule.port,
+              address: rule.literal,
+              via,
+            },
+            onAllowedByRule,
+          );
+        }
+        return { error: null, lookup: ruleLookup, rule: rule.label };
+      }
       const reason = classifyHost(host, policy, HOST_PORT_MODE.forbid).reason;
       if (reason !== null) {
         const literal = isIP(host.replace(IP_ADDRESS_SYNTAX.brackets, '$1')) === 0 ? undefined : host;
-        return reported(new BlockedDestinationError(host, reason, literal));
+        return refusal(host, reason, literal);
       }
-      if (ports === null) {
-        return null;
-      }
-      const number = port === undefined || port === null || port === '' ? defaultPort : Number(port);
-      if (ports.has(number)) {
-        return null;
-      }
-      const allowed = [...ports].join(', ');
-      return reported(
-        new BlockedDestinationError(
+      if (ports !== null && !ports.has(number)) {
+        const allowed = [...ports].join(', ');
+        return refusal(
           host,
           `port ${valueText(port)} is outside the allowed ones (${allowed}): the allowedPorts setting`,
           undefined,
           BLOCK_STAGE.port,
-        ),
-      );
+        );
+      }
+      return { error: null, lookup: guarded, rule: null };
     },
     refuseSocketPath(path) {
       return reported(
@@ -56,7 +123,7 @@ export function createConnectionGuard(options: ConnectionGuardOptions = {}): Con
           undefined,
           BLOCK_STAGE.socketPath,
         ),
-      );
+      ).error;
     },
   };
 }

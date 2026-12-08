@@ -4,6 +4,12 @@ import type { BlockStage } from './block-stage.type';
 export interface NetGuardStats {
   /** Guard rejections since process start, by step; steps without rejections are absent. */
   readonly blocked: Readonly<Partial<Record<BlockStage, number>>>;
+  /**
+   * Connections admitted by allow rules since process start, by rule label (labels come only from
+   * `createAllowRules`, so the keys are bounded by the rules, not by traffic); rules without
+   * admissions are absent. Rule sets with the same label share its count.
+   */
+  readonly allowed: Readonly<Record<string, number>>;
   /** System lookups (`resolver: 'system'`). */
   readonly systemLookups: {
     /** Currently in the libuv pool (until the real getaddrinfo answer, not until the timeout). */
