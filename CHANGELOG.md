@@ -5,6 +5,11 @@ All notable changes to this package are documented here. The format follows
 [semantic versioning](https://semver.org/) with the pre-1.0 convention that a
 minor version may break the API (each such version has a **Migration** section).
 
+## [0.11.1] - 2026-12-13
+
+### Documentation
+- README: the exact list of headers `guarded-fetch` 0.3.0 keeps on a cross-origin redirect (`Accept`, `Accept-Encoding`, `Accept-Language`, `Content-Type`, `Content-Language`, `Content-Encoding`, `User-Agent`), and the measurement environment named correctly: Docker Desktop 4.99.0 with Docker Engine 29.9.3. No code change.
+
 ## [0.11.0] - 2026-12-08
 
 ### Added
