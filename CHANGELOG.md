@@ -5,6 +5,11 @@ All notable changes to this package are documented here. The format follows
 [semantic versioning](https://semver.org/) with the pre-1.0 convention that a
 minor version may break the API (each such version has a **Migration** section).
 
+## [0.11.2] - 2026-12-14
+
+### Documentation
+- README: "Resolver choice" and "Performance" re-measured on net-guard 0.11.1 (DNS starvation on 2026-12-14, capacity on 2026-12-13, both with other work on the machine; the 0.10.0 numbers are kept in one sentence for comparison). The picture is the same: the baseline waits 3.8 s and 8.8 s at 2 and 4 hung lookups, net-guard stays in milliseconds; `isBlockedIp` ≈ 1.0 µs, `nonPublicHostReason` ≈ 0.6 µs. No code change.
+
 ## [0.11.1] - 2026-12-13
 
 ### Documentation

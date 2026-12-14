@@ -372,24 +372,24 @@ What a rule admits and refuses is measured by the lab too: [repro/README.md](./r
 
 Why it matters: a timeout around `dns.lookup` releases the *caller* but not the thread — `getaddrinfo` keeps running for seconds, and libuv gives it at most half the pool. The same queue serves name resolution for the whole process: the database driver, Redis, the cloud client. File I/O and `crypto` are not affected (they have their own quota).
 
-Measured on 2026-12-07 (UTC) on net-guard 0.10.0 (this checkout after `pnpm build`), three runs of `NET_GUARD_BENCH_IMAGE=node:24.11.0-alpine sh scripts/bench-dns-docker.sh`: Node.js 24.11.0 on Alpine Linux (musl), a container without network, Docker Desktop 4.99.0 (Docker Engine 29.9.3) on macOS 27.0.1, Apple M4. The script's default image, `node:24-bookworm-slim` (glibc), was not available locally and was not pulled for this run, so these are musl numbers. DNS is a server on 127.0.0.1 that never answers except for one legitimate name, `good.example` (the neighbour rows below), a 1 s timeout (`lookupTimeoutMs: 1000` for net-guard), default `UV_THREADPOOL_SIZE` (4, so the `'system'` cap is 1); each point is a fresh process. After the hung lookups have been refused, the script times an unrelated `dns.lookup('localhost')` in the same process. The baseline is the pattern net-guard replaces: a plain `dns.lookup` behind the same 1 s timeout, which releases the caller but not the libuv thread. Each cell is the range over the three runs:
+Measured on 2026-12-14 (UTC) on net-guard 0.11.1 (this checkout after `pnpm build`), three runs of `NET_GUARD_BENCH_IMAGE=node:24.11.0-alpine sh scripts/bench-dns-docker.sh`: Node.js 24.11.0 on Alpine Linux (musl), a container without network, Docker Desktop 4.99.0 (Docker Engine 29.9.3) on macOS 27.0.1, Apple M4, with other work on the machine (load average about 5 on 10 cores). The script's default image, `node:24-bookworm-slim` (glibc), was not available locally and was not pulled for this run, so these are musl numbers. DNS is a server on 127.0.0.1 that never answers except for one legitimate name, `good.example` (the neighbour rows below), a 1 s timeout (`lookupTimeoutMs: 1000` for net-guard), default `UV_THREADPOOL_SIZE` (4, so the `'system'` cap is 1); each point is a fresh process. After the hung lookups have been refused, the script times an unrelated `dns.lookup('localhost')` in the same process. The baseline is the pattern net-guard replaces: a plain `dns.lookup` behind the same 1 s timeout, which releases the caller but not the libuv thread. Each cell is the range over the three runs:
 
 | hung lookups | baseline: `dns.lookup` + 1 s timeout | through net-guard, c-ares (default) | through net-guard, `resolver: 'system'` |
 |---|---|---|---|
-| 0 | 12–14 ms | 12 ms | 9–13 ms |
-| 1 | 6–9 ms | 12–13 ms | 6–8 ms |
-| 2 | **3814–3815 ms** | 11–16 ms | 6–7 ms |
-| 4 | **8811–8835 ms** | 12–15 ms | 6–7 ms |
+| 0 | 15–27 ms | 13–14 ms | 12–13 ms |
+| 1 | 8–13 ms | 13–15 ms | 4–7 ms |
+| 2 | **3809–3814 ms** | 11–13 ms | 6–9 ms |
+| 4 | **8815–8824 ms** | 14 ms | 7–8 ms |
 
-Every hung lookup failed after 1002–1012 ms: with `ETIMEOUT` in the baseline and c-ares columns; with `resolver: 'system'` the first one got `ETIMEOUT` and the ones queued behind it `ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY`, because they never got a slot. The baseline shows why the timeout is not enough: libuv gives `getaddrinfo` at most half the pool (2 of 4 threads), so one abandoned lookup leaves room, but two take every slot, and the unrelated `localhost` waited until the hung calls returned on their own, about 5 s after they started (with four, two rounds of two: about 10 s). Both net-guard columns stay in milliseconds for different reasons: c-ares does not use the pool at all, and `resolver: 'system'` lets at most one `getaddrinfo` into it (`netGuardStats().systemLookups` at the probe showed `inFlight: 1, waiting: 0` at 1, 2 and 4 hung lookups: one call still held one thread after its caller had left, and the cap kept the others out). Differences of a few milliseconds between cells are run-to-run noise.
+Every hung lookup failed after 1001–1009 ms: with `ETIMEOUT` in the baseline and c-ares columns; with `resolver: 'system'` the first one got `ETIMEOUT` and the ones queued behind it `ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY`, because they never got a slot. The baseline shows why the timeout is not enough: libuv gives `getaddrinfo` at most half the pool (2 of 4 threads), so one abandoned lookup leaves room, but two take every slot, and the unrelated `localhost` waited until the hung calls returned on their own, about 5 s after they started (with four, two rounds of two: about 10 s). Both net-guard columns stay in milliseconds for different reasons: c-ares does not use the pool at all, and `resolver: 'system'` lets at most one `getaddrinfo` into it (`netGuardStats().systemLookups` at the probe showed `inFlight: 1, waiting: 0` at 1, 2 and 4 hung lookups: one call still held one thread after its caller had left, and the cap kept the others out). Differences of a few milliseconds between cells are run-to-run noise. The same three runs on net-guard 0.10.0 (2026-12-07, a quieter machine) gave the same picture: 3814–3815 and 8811–8835 ms for the baseline at 2 and 4 hung lookups, 6–16 ms through net-guard.
 
 The price of the `'system'` cap is paid by net-guard's own lookups. The `neighbour` rows look up one silent name first, then `good.example` through the **same** guarded lookup, 100 ms later (while the silent one is pending) and 1.2 s later (after its caller got the timeout); same three runs:
 
 | lookup | the silent name | `good.example` 100 ms later | `good.example` 1.2 s later |
 |---|---|---|---|
-| baseline: `dns.lookup` + 1 s timeout | `ETIMEOUT` after 1002–1007 ms | answered in 4–5 ms | answered in 2–3 ms |
-| through net-guard, c-ares (default) | `ETIMEOUT` after 1003–1012 ms | answered in 1–2 ms | answered in 2–3 ms |
-| through net-guard, `resolver: 'system'` | `ETIMEOUT` after 1010–1012 ms | **`ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY` after 1001–1012 ms** | **`ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY` after 1003–1010 ms** |
+| baseline: `dns.lookup` + 1 s timeout | `ETIMEOUT` after 1002 ms | answered in 6–9 ms | answered in 1–2 ms |
+| through net-guard, c-ares (default) | `ETIMEOUT` after 1003–1006 ms | answered in 1–2 ms | answered in 4 ms |
+| through net-guard, `resolver: 'system'` | `ETIMEOUT` after 1004–1009 ms | **`ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY` after 1002–1006 ms** | **`ERR_NET_GUARD_SYSTEM_LOOKUP_BUSY` after 1002–1006 ms** |
 
 The slot that keeps the rest of the process fast is held until `getaddrinfo` gives up on the silent name (musl retries for several seconds), and every guarded lookup queued behind it fails, even after the first caller has left. The baseline answers the neighbour because libuv still has a second slot for it, which is exactly what two abandoned lookups take away in the table above. With c-ares the legitimate name is a separate query. So keep `'system'` for names you control, or raise `UV_THREADPOOL_SIZE` (8 threads → 3 slots), and resolve user-supplied URLs with c-ares.
 
@@ -422,16 +422,16 @@ const policy = {
 
 ## Performance
 
-Measured with `bench/capacity.cjs` (`pnpm build && node bench/capacity.cjs`; no network needed, the resolver is a stub) on 2026-12-07 (UTC) on net-guard 0.10.0: Node.js 24.22.1, Apple M4, one core, three runs of the script, each measurement five rounds per run. The cells are the median of the three run medians, with the range of all fifteen rounds:
+Measured with `bench/capacity.cjs` (`pnpm build && node bench/capacity.cjs`; no network needed, the resolver is a stub) on 2026-12-13 (UTC) on net-guard 0.11.1: Node.js 24.22.1, Apple M4, one core, with other work on the machine (load average about 4 on 10 cores), three runs of the script, each measurement five rounds per run. The cells are the median of the three run medians, with the range of all fifteen rounds:
 
 | check | built-in policy | with extra subnets and zones |
 |---|---|---|
-| `isBlockedIp` | 1.01 µs (1.00–1.08), 0.99 M/s | 2.06 µs (2.04–2.18), 0.49 M/s |
-| `nonPublicHostReason` | 0.55 µs (0.54–0.56), 1.82 M/s | 1.81 µs (1.78–1.92), 0.55 M/s |
-| `nonPublicResolvedReason`, 3 addresses | 3.07 µs (3.03–3.21) | 3.67 µs (3.62–3.75) |
-| `createGuardedLookup` on top of the resolver | — | +1.51 µs over the resolver (1.00–1.61; 13.46 vs 11.93) |
+| `isBlockedIp` | 1.04 µs (1.03–1.25), 0.96 M/s | 2.18 µs (2.15–2.88), 0.46 M/s |
+| `nonPublicHostReason` | 0.62 µs (0.60–0.69), 1.61 M/s | 1.97 µs (1.91–2.18), 0.51 M/s |
+| `nonPublicResolvedReason`, 3 addresses | 3.28 µs (3.18–4.02) | 4.15 µs (3.89–4.96) |
+| `createGuardedLookup` on top of the resolver | — | +1.59 µs over the resolver (0.30–2.77; 14.29 vs 12.68) |
 
-The last row is the difference between the guarded lookup and the same stub resolver without the check, taken in each round (the two run interleaved), then the median of the fifteen differences; a single pass on a laptop varies by several microseconds. The stub answers through `setImmediate`, which is most of the 11.9 µs.
+The last row is the difference between the guarded lookup and the same stub resolver without the check, taken in each round (the two run interleaved), then the median of the fifteen differences; a single pass on a laptop varies by several microseconds, and the wide range here comes from the load on the machine. The stub answers through `setImmediate`, which is most of the 12.7 µs. The same runs on net-guard 0.10.0 (2026-12-07, a quieter machine) gave 1.01 µs for `isBlockedIp`, 0.55 µs for `nonPublicHostReason` and +1.51 µs (1.00–1.61) for the guarded lookup.
 
 Not measured: the DNS query itself. With the default c-ares resolver every new connection to a name sends A and AAAA queries to the servers in `resolv.conf` (`dns.getServers()`), bypassing nscd if the machine uses it; behind a caching stub (systemd-resolved on `127.0.0.53`, CoreDNS in a cluster) they are answered from that cache as `getaddrinfo` would be. That costs what your DNS server costs (milliseconds unless it answers from its cache), not microseconds.
 
@@ -440,7 +440,7 @@ Not measured: the DNS query itself. With the default c-ares resolver every new c
 
 ## Guarantees and limits
 
-- **Checked at connection time:** with the agents, the connector, the dispatcher and http2 the client connects only to an address the guard approved, for every new connection (keep-alive reuses an already checked one). The cost is microseconds per new connection (`isBlockedIp` ≈ 1.0 µs, `nonPublicHostReason` ≈ 0.55 µs on a laptop core, more with extra rules) — nothing next to DNS and TCP.
+- **Checked at connection time:** with the agents, the connector, the dispatcher and http2 the client connects only to an address the guard approved, for every new connection (keep-alive reuses an already checked one). The cost is microseconds per new connection (`isBlockedIp` ≈ 1.0 µs, `nonPublicHostReason` ≈ 0.6 µs on a laptop core, more with extra rules) — nothing next to DNS and TCP.
 - **The string checks alone do not close DNS rebinding** — `nonPublicResolvedReason` resolves separately from your client. Use them for early validation (rejecting a form field), not as the only protection.
 - **Verified against real servers on loopback:** `http.Agent`, undici 7 and 8 (connector, dispatcher, fetch), a real `CONNECT` proxy (exactly one `CONNECT 93.184.216.34:80` per allowed target, none for refused ones), an h2c server (zero TCP connections per refusal), and allow rules through every client against servers on `127.0.0.1` and `::1` on the same port number (a refusal is zero connections at the server an unchecked connection would reach). An SSRF bypass battery (decimal/octal/hex, mapped and compatible IPv6, NAT64, 6to4, Teredo, `localhost.`, percent-encoding and full-width digits, metadata services, rebinding, mixed DNS answers, unavailable DNS) ran in a network-less container through the agent, safe fetch, axios and http2 on Node 24 and 26: no request reached the loopback server.
 - **Not verified:** an external corporate proxy; got versions other than 16.2.0, 15.1.0, 14.6.6 and 13.0.0, axios versions other than 1.21.1. Real axios 1.21.1 runs in the unit tests (`src/guarded-axios.spec.ts`, a devDependency) and in [`repro/ssrf-compare`](./repro/README.md) (`createGuardedAxios` blocked all ten URL vectors, and the `HTTP_PROXY` row because it fixes `proxy: false`); real got runs only in the consumer matrix (got is ESM-only and the suite is CommonJS).
