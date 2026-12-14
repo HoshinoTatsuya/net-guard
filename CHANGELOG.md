@@ -5,6 +5,19 @@ All notable changes to this package are documented here. The format follows
 [semantic versioning](https://semver.org/) with the pre-1.0 convention that a
 minor version may break the API (each such version has a **Migration** section).
 
+## [0.11.4] - 2026-12-14
+
+### Documentation
+- README and JSDoc: the ceilings of `createGuardedAxios` (`maxRedirects`, `maxContentLength`/`maxBodyLength`, `timeout`) and `createGuardedGot` (`maxRedirects`, `timeout.request`) are described as what they are: defaults from `options`, which `config` (axios) or a request may change. They were listed as fixed. The address of every connection is checked either way.
+- README: the default resolver sends `localhost` to the DNS server like any other name; the note that c-ares answers it itself was wrong (the answer came from the machine's DNS server). For loopback use a literal origin. The resolver limits now name the queries (`resolve4`/`resolve6`) instead of "c-ares".
+- README: a guarded dispatcher set process-wide with `undici.setGlobalDispatcher` is named as not supported: on Node 26.13.1 the built-in `fetch` ignored one set from undici 7.10.0 and connected without the check and without an error.
+- README: request headers are not filtered by the guard (limits); the `guarded-fetch` row names its c-ares DNS and its request header sanitization and describes `trustedOrigins` by its README; `@atproto-labs/fetch-node` 0.6.1; one cell of the comparison table shortened.
+- README: a check in front of a proxy is described precisely (the proxy gets the checked address, not the name); on the proxy row the hand-written hook is not called at all (the proxy is a literal); DNS rebinding in the "check, then fetch" row no longer assumes a second lookup (the client may reuse a keep-alive connection).
+- README.ru.md: name resolution and allow rules no longer share one Russian word.
+
+### Harness
+- `repro/ssrf-compare`: every attempt starts without pooled connections. Node's global agents keep sockets alive, so a subject without an agent of its own could reuse a socket an earlier subject opened for the same name. The run of 2026-12-14 on 0.11.4 gave the same cells as the runs of 2026-12-07 and 2026-12-08; `repro/README.md` shows it.
+
 ## [0.11.3] - 2026-12-14
 
 ### Documentation

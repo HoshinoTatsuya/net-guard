@@ -20,9 +20,10 @@ import type { GuardedClientLimits } from './types/guarded-client-limits.type';
  * the URL's protocol (one guard for both), refusing anything else with `ERR_NET_GUARD_CLIENT_OPTION`;
  * got calls it after every hook, on every redirect and retry. A request that replaces `request` itself is
  * refused by a `beforeRequest` hook that the guard keeps last in the hook list. Also fixed:
- * `http2: false`, ceilings for redirects and time. `defaults` is the rest of the instance settings
- * (`prefixUrl`, `headers`, `hooks`, ...); `agent`, `request`, `http2`, `h2session` or `createConnection`
- * in it is an exception.
+ * `http2: false`. `defaults` is the rest of the instance settings (`prefixUrl`, `headers`, `hooks`,
+ * ...); `agent`, `request`, `http2`, `h2session` or `createConnection` in it is an exception. The
+ * ceilings for redirects and time come from `options` and win over `defaults`, but a request can change
+ * them: they are defaults, not part of the guard.
  *
  * ```ts
  * import got from 'got';

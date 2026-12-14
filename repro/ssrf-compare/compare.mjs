@@ -7,6 +7,9 @@
 // AFTER: net-guard. Exit code 1 if net-guard does not block a vector; 2 if the control column does
 // not reach the internal server on a vector (then the vector itself is broken and proves nothing).
 
+import { globalAgent as httpGlobalAgent } from 'node:http';
+import { globalAgent as httpsGlobalAgent } from 'node:https';
+
 import { assertIsolatedNetwork, startLab } from './lab.mjs';
 import { SUBJECTS } from './subjects.mjs';
 import { KINDS, VECTORS } from './vectors.mjs';
@@ -90,6 +93,14 @@ const probed = (vector, hits) =>
     : hits.filter((hit) => hit.local === vector.probe.address && hit.port === vector.probe.port);
 
 async function attempt(vector, subject) {
+  // Every attempt starts without pooled connections. Node's global agents keep sockets alive
+  // (keepAlive is on by default since Node 19), and the subjects that call `axios.get(url)` without
+  // an agent of their own share them: without this, one could reuse a socket that an earlier subject
+  // opened for the same name and skip both DNS and its own check. The subjects with agents of their
+  // own create them per request; net-guard keeps its agents, and a socket of theirs was checked when
+  // it was opened.
+  httpGlobalAgent.destroy();
+  httpsGlobalAgent.destroy();
   lab.resetDns();
   const hitsBefore = lab.hits.length;
   const env = vector.env ?? {};

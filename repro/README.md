@@ -31,14 +31,14 @@ After each vector table comes the same result **by condition** (`kind` in `vecto
 - **The subjects** ([`subjects.mjs`](./ssrf-compare/subjects.mjs)), each used the way its README shows, with axios as the client (it follows redirects and reads `HTTP_PROXY`, like most code that fetches user URLs). BEFORE: no guard (the control: every vector must reach the internal server, otherwise the vector is broken and the run fails with exit code 2), a hand-written string check on the URL, a `lookup` hook in `http.Agent` (with net-guard's own `isBlockedIp` inside, so only the hook's position is tested), `ip`, `private-ip` and `ipaddr.js` as check-then-fetch (the URL literal or every `dns.lookup` answer, then a plain axios request), `ssrf-req-filter`, `request-filtering-agent`. AFTER: net-guard, built from this checkout, twice: with axios (`createGuardedAxios(axios)`) and as the README's first-screen example (`createSafeFetch` over `createGuardedDispatcher(undici)`, undici 7.10.0 from `package.json`, no axios). The allow rule table has two more net-guard subjects, the same two clients with `allow = createAllowRules([...])` naming `http://internal.test` and `http://flip.test`, both pinned to `10.0.0.5`; the third-party packages are not run on it (their allow features have other semantics and would each need their own configuration).
 - **Exit code:** 0 when the control reaches the internal server on every vector and both net-guard subjects block every vector with its own `BlockedDestinationError`; 1 when a net-guard subject lets a vector through, or an allow rule row ends differently from its `expect`; 2 when a vector does not work without a guard; 64 when a vector has no known `scope` or `kind`, no subject is marked `netGuard: true`, or the vector id given on the command line does not exist. The last line counts the proxy row separately: net-guard blocks it because neither of its subjects sends the request to the proxy (`createGuardedAxios` fixes `proxy: false`; an undici `Agent` does not read `HTTP_PROXY`), which is a configuration choice, not the detection of a URL.
 
-Expected output (run of 2026-12-08 on net-guard 0.11.0; the versions are in the tables):
+Expected output (run of 2026-12-14 on net-guard 0.11.4, the same cells as the runs of 2026-12-07 and 2026-12-08; the versions are in the tables):
 
 ```text
-## SSRF vectors x packages, measured 2026-12-08 on Node.js 24.11.0
+## SSRF vectors x packages, measured 2026-12-14 on Node.js 24.11.0
 
 | Vector | no guard (control) | a string check on the URL | a `lookup` hook in `http.Agent` | `ip` | `private-ip` | `ipaddr.js` | `ssrf-req-filter` | `request-filtering-agent` | **net-guard** (axios) | **net-guard** (safe fetch) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| *version* | axios 1.21.1 | hand-written | hand-written | 2.0.1 | 3.0.2 | 2.5.0 | 1.1.1 | 3.3.1 | 0.11.0 | 0.11.0, undici 7.10.0 |
+| *version* | axios 1.21.1 | hand-written | hand-written | 2.0.1 | 3.0.2 | 2.5.0 | 1.1.1 | 3.3.1 | 0.11.4 | 0.11.4, undici 7.10.0 |
 | `0x7f.1` | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked | blocked |
 | `2130706433` | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked | blocked |
 | `127.1` | **reached** | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked | blocked |
@@ -62,7 +62,7 @@ Expected output (run of 2026-12-08 on net-guard 0.11.0; the versions are in the 
 
 | Vector | no guard (control) | a string check on the URL | a `lookup` hook in `http.Agent` | **net-guard** (axios) | **net-guard** (safe fetch) |
 |---|---|---|---|---|---|
-| *version* | axios 1.21.1 | hand-written | hand-written | 0.11.0 | 0.11.0, undici 7.10.0 |
+| *version* | axios 1.21.1 | hand-written | hand-written | 0.11.4 | 0.11.4, undici 7.10.0 |
 | `[::ffff:127.0.0.1]` | **reached** | **reached** | **reached** | blocked | blocked |
 | NAT64 `[64:ff9b::7f00:1]` | **reached** | **reached** | **reached** | blocked | blocked |
 | axios reads `HTTP_PROXY` (egress proxy on a public address; target `metadata.attacker.test`, which resolves to 169.254.169.254) | **reached** | **reached** | **reached** | blocked | blocked |
@@ -79,7 +79,7 @@ Expected output (run of 2026-12-08 on net-guard 0.11.0; the versions are in the 
 
 | Vector | expected | **net-guard** (axios, allow rule) | **net-guard** (safe fetch, allow rule) |
 |---|---|---|---|
-| *version* | | 0.11.0 | 0.11.0, undici 7.10.0 |
+| *version* | | 0.11.4 | 0.11.4, undici 7.10.0 |
 | the allowed origin `http://internal.test/` (resolves to 10.0.0.5) | reached | **reached** | **reached** |
 | another name of the allowed address (`alias.test` -> 10.0.0.5, no rule names it) | blocked | blocked | blocked |
 | the allowed name re-pointed at 169.254.169.254 (`flip.test`, rule pinned to 10.0.0.5) | blocked | blocked | blocked |

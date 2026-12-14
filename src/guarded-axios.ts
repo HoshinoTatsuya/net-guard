@@ -21,8 +21,9 @@ export type { AxiosInstanceLike } from './types/axios-instance-like.type';
  * or `beforeRedirect` changed the config, and `instance.create()` gives a guarded child.
  *
  * Fixed: the guarded `httpAgent`/`httpsAgent` (one guard for both), `proxy: false`, `httpVersion: 1`,
- * `adapter: 'http'`; ceilings for redirects, body and time. `config` is the rest of the instance
- * settings (`baseURL`, `headers`, ...); a fixed key in it is an exception.
+ * `adapter: 'http'`. `config` is the rest of the instance settings (`baseURL`, `headers`, ...); a fixed
+ * key in it is an exception. The ceilings for redirects, body and time come from `options` and are
+ * defaults, not part of the guard: a value in `config` or in a request replaces them.
  *
  * ```ts
  * import axios from 'axios';
