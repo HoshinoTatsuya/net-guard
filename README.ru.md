@@ -337,13 +337,19 @@ export const proxied = createGuardedProxyAgents({ proxy: 'http://proxy.example:3
 - Проверяют [`src/install-process-guard.spec.ts`](./src/install-process-guard.spec.ts) (Node 24, undici 7.10.0) и матрица потребителей в обычном процессе на Node 24.22.1 и 26.13.1 с undici 7.10.0, 7.30.2, 8.0.0 и 8.12.4: встроенный `fetch`, `undici.fetch`, `http.get` и `https.get` без агента отвергают `127.0.0.1`, а после `restore()` незащищённый контроль снова доходит.
 
 ```ts
+import { createAllowRules, installProcessGuard, type ProcessGuard } from '@hoshinotatsuya/net-guard';
 import * as undici from 'undici';
-import { createAllowRules, installProcessGuard } from '@hoshinotatsuya/net-guard';
 
-// At startup, before other modules keep a reference to a global agent.
-const guard = await installProcessGuard(undici, {
-  allow: createAllowRules([{ origin: 'https://billing.internal:8443', addresses: ['10.20.0.0/24'], label: 'billing' }]),
-});
+// Call it at startup, before other modules keep a reference to a global agent. It rejects, and
+// leaves nothing installed, if any of those clients still connects without the guard.
+export function guardTheProcess(): Promise<ProcessGuard<undici.Agent>> {
+  return installProcessGuard(undici, {
+    // The application's own calls to an internal service go through the policy too.
+    allow: createAllowRules([
+      { origin: 'https://billing.internal:8443', addresses: ['10.20.0.0/24'], label: 'billing' },
+    ]),
+  });
+}
 ```
 
 ### Порты и схемы
