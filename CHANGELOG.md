@@ -5,6 +5,11 @@ All notable changes to this package are documented here. The format follows
 [semantic versioning](https://semver.org/) with the pre-1.0 convention that a
 minor version may break the API (each such version has a **Migration** section).
 
+## [0.11.3] - 2026-12-14
+
+### Documentation
+- README: the note before the table of the three vectors the harness runs only for net-guard and the hand-written approaches now says the same thing about every third-party package (the table is not a comparison and says nothing about any of them), instead of naming one package. No code change.
+
 ## [0.11.2] - 2026-12-14
 
 ### Documentation

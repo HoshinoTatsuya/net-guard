@@ -58,7 +58,7 @@ The four IPv4 spellings are one request to `127.0.0.1` after `new URL()`, so the
 | redirect from a public page to `169.254.169.254` | **reached** | **reached** | **reached** | **reached** | **reached** | blocked | blocked | blocked |
 | address literal `10.0.0.5` (no `lookup` call) | blocked | **reached** | blocked | blocked | blocked | blocked | blocked | blocked |
 
-The third-party columns cover the eight address-form, name, rebinding and redirect vectors above. The harness runs the mapped-IPv6, NAT64 and proxy vectors for net-guard and the hand-written approaches only, so the next table is not a comparison with the third-party packages; `request-filtering-agent`'s README, for one, lists IPv4-mapped and NAT64 addresses among those it blocks.
+The third-party columns cover the eight address-form, name, rebinding and redirect vectors above. The harness runs the mapped-IPv6, NAT64 and proxy vectors for net-guard and the hand-written approaches only, so the next table is not a comparison with the third-party packages and says nothing about any of them, either way.
 
 | Vector | string check | `lookup` hook | **net-guard** |
 |---|---|---|---|
