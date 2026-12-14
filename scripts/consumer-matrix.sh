@@ -6,6 +6,8 @@
 #     (a plain Agent is refused by `createSafeFetch`, compose() of the guarded one is accepted and still guarded)
 #     (real undici types, no casts);
 #   - runtime against a loopback server: the unguarded control gets 200;
+#     installProcessGuard puts the built-in fetch, undici.fetch and http/https without an agent behind
+#     the guard (each refuses 127.0.0.1) and restore() takes it back (run it on Node 24 AND Node 26);
 #     the guarded dispatcher, connector and safe fetch (with undici's fetch, and with Node's
 #     global fetch where it takes the consumer's dispatcher: same or older undici major than the
 #     one bundled with Node) reject the literal
@@ -49,7 +51,7 @@ ONLY="${1:-all}"
 TARBALL="$(ls "${WORK}"/hoshinotatsuya-net-guard-*.tgz)"
 
 CONSUMER_TS="import * as undici from 'undici';
-import { createAllowRules, createGuardedConnect, createGuardedDispatcher, createSafeFetch } from '@hoshinotatsuya/net-guard';
+import { createAllowRules, createGuardedConnect, createGuardedDispatcher, createSafeFetch, installProcessGuard } from '@hoshinotatsuya/net-guard';
 
 // skipLibCheck hides errors in the package declarations, and an unresolvable import in them
 // silently becomes any. The assertion below does not compile if an export became any.
@@ -57,12 +59,14 @@ type IsAny<T> = 0 extends 1 & T ? true : false;
 type NotAny<T> = IsAny<T> extends true ? never : true;
 export const typed: [
   NotAny<typeof createGuardedDispatcher>, NotAny<typeof createGuardedConnect>, NotAny<typeof createSafeFetch>,
-  NotAny<typeof createAllowRules>,
-] = [true, true, true, true];
+  NotAny<typeof createAllowRules>, NotAny<typeof installProcessGuard>,
+] = [true, true, true, true, true];
 
 export const dispatcher = createGuardedDispatcher(undici, { agent: { keepAliveTimeout: 10_000 } });
 export const agent = new undici.Agent({ connect: createGuardedConnect(undici.buildConnector) });
 export const safeFetch = createSafeFetch({ dispatcher, fetch: undici.fetch });
+// The real undici module is what installProcessGuard takes (not called here: tsc only).
+export const installGuard = () => installProcessGuard(undici, { allowedPorts: 'any' });
 // Without fetch: the global fetch, still with a dispatcher from the undici package.
 export const globalSafeFetch = createSafeFetch({ dispatcher });
 // Allow rules: the same object for the dispatcher and, through it, the safe fetch.
@@ -71,8 +75,9 @@ export const allowSafeFetch = createSafeFetch({ dispatcher: createGuardedDispatc
 "
 
 RUNTIME_MJS="import * as undici from 'undici';
-import { createServer } from 'node:http';
-import { createAllowRules, createGuardedConnect, createGuardedDispatcher, createSafeFetch } from '@hoshinotatsuya/net-guard';
+import http, { createServer } from 'node:http';
+import https from 'node:https';
+import { createAllowRules, createGuardedConnect, createGuardedDispatcher, createSafeFetch, installProcessGuard } from '@hoshinotatsuya/net-guard';
 
 // Run ceiling: a hung request must become a failure, not hold the matrix.
 setTimeout(() => { console.error('60 s ceiling: the run hung'); process.exit(2); }, 60_000).unref();
@@ -194,6 +199,23 @@ if (Number(process.versions.undici.split('.')[0]) >= Number(undiciVersion.split(
   await expectCode('global fetch of Node (undici ' + process.versions.undici + '): a plain Agent is refused', 'UND_ERR_INVALID_ARG', () => fetch(url('127.0.0.1'), { dispatcher: control }));
   await expectCode('global fetch of Node (undici ' + process.versions.undici + '): the guarded dispatcher is refused', 'UND_ERR_INVALID_ARG', () => fetch(url('public.example'), { dispatcher: routed }));
 }
+
+// The process-wide guard: the built-in fetch and the consumer's undici.fetch without a dispatcher,
+// http and https requests without an agent. Node 26 reads a global dispatcher slot that undici 7 alone
+// never writes (undici 7.10.0 on Node 26.13.1: the built-in fetch went out unguarded), so this block
+// runs on every pair of Node and undici majors; installProcessGuard rejects if its own probes pass.
+const getWithoutAgent = (module, target) => new Promise((done, fail) => {
+  module.get(target, (response) => { response.resume(); done({ status: response.statusCode, text: async () => '' }); }).on('error', fail);
+});
+const processGuard = await installProcessGuard(undici, { allowedPorts: 'any' });
+await expectBlocked('process guard: the built-in fetch, literal 127.0.0.1', () => fetch(url('127.0.0.1')));
+await expectBlocked('process guard: undici.fetch, literal 127.0.0.1', () => undici.fetch(url('127.0.0.1')));
+await expectBlocked('process guard: http.get without an agent', () => getWithoutAgent(http, url('127.0.0.1')));
+await expectBlocked('process guard: https.get without an agent', () => getWithoutAgent(https, url('127.0.0.1').replace('http:', 'https:')));
+processGuard.restore();
+await processGuard.dispatcher.close();
+await expectStatus('process guard restored: the built-in fetch reaches the server', () => fetch(url('127.0.0.1')));
+expectedRequests += 1;
 
 // Exactly the allowed requests reached the server: the control, the allowed names, nothing else.
 results['requests at the server'] = requests;

@@ -37,6 +37,7 @@ export type {
 } from './guarded-lookup';
 export { createGuardedLookup, guardedLookup } from './guarded-lookup';
 export { createGuardedProxyAgents } from './guarded-proxy-agents';
+export { installProcessGuard } from './install-process-guard';
 export { isBlockedIp } from './is-blocked-ip';
 export { netGuardStats } from './net-guard-stats';
 export { nonPublicHostReason } from './non-public-host-reason';
@@ -64,6 +65,8 @@ export type {
 export type { NetGuardStats } from './types/net-guard-stats.type';
 export type { OnAllowedByRule } from './types/on-allowed-by-rule.type';
 export type { OnBlocked } from './types/on-blocked.type';
+export type { ProcessGuard } from './types/process-guard.type';
+export type { ProcessUndiciModule } from './types/process-undici-module.type';
 export type { SafeFetchOptions } from './types/safe-fetch-options.type';
 export type { UndiciModule } from './types/undici-module.type';
 export type { UrlCheckOptions } from './types/url-check-options.type';

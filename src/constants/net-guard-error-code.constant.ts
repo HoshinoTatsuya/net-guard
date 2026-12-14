@@ -23,6 +23,11 @@ export const NET_GUARD_ERROR_CODE = {
    * option with which the client would connect around the guarded agents; refused before connecting.
    */
   clientOption: 'ERR_NET_GUARD_CLIENT_OPTION',
+  /**
+   * `installProcessGuard`: after wiring the guard into the process, a client still connected without it
+   * (its probe request was not refused by the guard); everything was put back and nothing stays installed.
+   */
+  processGuardUnverified: 'ERR_NET_GUARD_PROCESS_GUARD_UNVERIFIED',
 } as const;
 
 deepFreeze(NET_GUARD_ERROR_CODE);

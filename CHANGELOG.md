@@ -5,6 +5,16 @@ All notable changes to this package are documented here. The format follows
 [semantic versioning](https://semver.org/) with the pre-1.0 convention that a
 minor version may break the API (each such version has a **Migration** section).
 
+## [0.12.0] - 2026-12-14
+
+### Added
+- `installProcessGuard(undici, options?)`: puts the guard in front of the clients that take a process-wide default (Node's built-in `fetch` and `undici.fetch` without a `dispatcher`, `http`/`https` requests without an agent) and proves it with one probe per client to a target the policy always refuses (`0.0.0.1`–`0.0.0.4`). If any client is not refused by the guard, everything is put back and the promise rejects with the new code `ERR_NET_GUARD_PROCESS_GUARD_UNVERIFIED`. `restore()` puts back the previous global dispatcher slots and agents. Types `ProcessGuard`, `ProcessUndiciModule`.
+- Why it is needed: `undici.setGlobalDispatcher(createGuardedDispatcher(undici))` alone is not enough. Node 24.22.1 reads the first global dispatcher slot, Node 26.13.1 the second; the undici package 7.10.0 writes only the first (Node 26's built-in `fetch` stayed unguarded, without an error) and 8.0.0 only the second (Node 24's stayed unguarded). `installProcessGuard` fills both, also in the realm the built-in `fetch` comes from (the main realm under Jest).
+- Consumer matrix: the process-wide guard on every tested undici (7.10.0, 7.30.2, 8.0.0, 8.12.4); green on Node 24.22.1 and 26.13.1.
+
+### Documentation
+- README: "The whole process"; the `setGlobalDispatcher` and "only the clients you wire it into" notes point to it.
+
 ## [0.11.4] - 2026-12-14
 
 ### Documentation
